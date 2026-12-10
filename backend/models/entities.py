@@ -69,6 +69,9 @@ class Manufacturer(Base):
     ignore_leading_zeros: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # Festes Kürzel (z. B. RT), wird in Anzeige und Export vor die Artikelnummer gesetzt
     code: Mapped[str | None] = mapped_column(String(10))
+    # Herstellerliste hat zusätzlich eine Herstellerartikelnummer (4–5 Ziffern, ggf. 1–2 Buchstaben):
+    # Spalte wird beim Import automatisch gesucht, steht in der neuen Preisliste als Spalte und vor der Bezeichnung
+    has_extra_number: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Was liefert die Herstellerliste: EK direkt oder UVP (dann EK = UVP - Händlerrabatt)
     list_basis: Mapped[str] = mapped_column(String(5), default="EK", server_default="EK")
     dealer_discount: Mapped[object | None] = mapped_column(DecimalText)
@@ -152,6 +155,7 @@ class Article(Base):
     unit: Mapped[str | None] = mapped_column(String(50))
     status: Mapped[str] = mapped_column(String(10))  # OK | WARNUNG | UNKLAR | FEHLER
     calc_factor: Mapped[object | None] = mapped_column(DecimalText)  # „Kalk“ aus unserer Liste: VK = EK × Faktor
+    extra_number: Mapped[str | None] = mapped_column(String(50))  # Herstellerartikelnummer (Zusatz zur Artikelnummer)
 
     prices: Mapped[list["ArticlePrice"]] = relationship(back_populates="article")
 
@@ -416,6 +420,7 @@ class PriceUpdateItem(Base):
     source_article_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id", ondelete="CASCADE"))
     manufacturer_id: Mapped[int | None] = mapped_column(ForeignKey("manufacturers.id"))
     article_number: Mapped[str | None] = mapped_column(String(100))
+    extra_number: Mapped[str | None] = mapped_column(String(50))  # Herstellerartikelnummer laut Herstellerliste
     description: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(30))
     old_amount: Mapped[object | None] = mapped_column(DecimalText)

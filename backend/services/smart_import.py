@@ -17,6 +17,7 @@ from starlette.datastructures import FormData
 
 from backend.comparison.update import manufacturer_settings
 from backend.config import Settings
+from backend.excel.columns import apply_extra_number
 from backend.excel.importer import cell_text, normalize_article_number
 from backend.excel.numbers import SUPPORTED_CURRENCIES
 from backend.excel.reader import read_sheet
@@ -133,6 +134,13 @@ def build_proposal(db: Session, pl: PriceList, settings: Settings, overrides: di
         if len(hits) == 1:
             m = hits[0]
 
+    # Hersteller mit Herstellerartikelnummer: passende Spalte suchen (4–5 Ziffern, ggf. 1–2 Buchstaben)
+    extra_note = None
+    if m is not None and m.has_extra_number and stored_cols is None and "extra_number" not in mapping:
+        _found, extra_note = apply_extra_number(pv.sheet, pv.detection)
+        cols = columns_from_detection(pv)
+        mapping = cols["mapping"]
+
     # Ein gewählter Hersteller gilt für die ganze Datei; eine Hersteller-/Markenspalte wird dann nicht gelesen
     # (sonst landen die Artikel z. B. unter „Strands Lighting AB“ statt beim gewählten Hersteller).
     if (m is not None or o.get("manufacturer_id") == "neu") and "manufacturer" in mapping:
@@ -227,7 +235,8 @@ def build_proposal(db: Session, pl: PriceList, settings: Settings, overrides: di
         if not raw:
             continue
         p.sample.append({"raw": raw, "display": f"{m.code}{nr}" if m and m.code else nr,
-                         "description": val("description"), "ek": val("supplier_price"),
+                         "description": val("description"), "extra": cell_text(val("extra_number")),
+                         "ek": val("supplier_price"),
                          "vk": val("list_price"), "uvp": val("rrp")})
 
     # Blockierende Punkte und Hinweise
@@ -313,6 +322,14 @@ def build_proposal(db: Session, pl: PriceList, settings: Settings, overrides: di
     if remapped:
         p.hints.append(f"Die Spalte „{remapped[0]}“ wird als {remapped[1]} gelesen "
                        f"(laut Einstellung schickt {m.name} {remapped[1]}-Preise).")
+    # Herstellerartikelnummer gefunden: steht in der Beispieltabelle und unter „Erkannte Spalten“; sonst Hinweis
+    if m is not None and m.has_extra_number and kind == "HERSTELLER" and "extra_number" not in mapping:
+        if extra_note:
+            p.hints.append(f"{extra_note} (unter „Spalten anpassen“).")
+        else:
+            p.hints.append(f"{m.name} ist auf Herstellerartikelnummer eingestellt, in der Datei wurde aber keine passende "
+                           "Spalte gefunden (4–5 Ziffern, ggf. 1–2 Buchstaben). Unter „Spalten anpassen“ zuordnen "
+                           "oder beim Hersteller abschalten.")
     p.details.extend(pending_hints)
     # Unklare Spalten nie still übergehen: mehrdeutige Preisspalten blockieren, Rest als Hinweis
     if stored_cols is None:

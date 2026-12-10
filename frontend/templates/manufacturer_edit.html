@@ -61,6 +61,8 @@
       <label>Prüfschwelle % <small class="hint">EK-Änderung</small>
         <input name="review_threshold" value="{{ m.review_threshold | money if m.review_threshold is not none else '5' }}" size="6"></label>
     </div>
+    <label class="inline-label"><input type="checkbox" name="has_extra_number" value="1" {% if m.has_extra_number %}checked{% endif %}> Liste enthält zusätzlich eine Herstellerartikelnummer (z. B. 12345, A1234, 1234B)</label>
+    <p class="hint">Herstellerartikelnummer: 4–5 Ziffern, ggf. 1–2 Buchstaben davor oder dahinter. Die Spalte wird beim Einspielen automatisch erkannt; in der neuen Preisliste steht sie als eigene Spalte und vor der Bezeichnung (12345 Bezeichnung).</p>
     <p class="hint">UVP-Liste: EK = UVP − Händlerrabatt. Fremdwährung: EK × Kurs = EK in €, auf Cent gerundet (z. B. 100,00 SEK × 0,095 = 9,50 €). Ab der Prüfschwelle muss eine Preisänderung bestätigt werden.</p>
   </section>
   {% if admin %}<div class="actions"><button type="submit">Speichern</button></div>{% endif %}

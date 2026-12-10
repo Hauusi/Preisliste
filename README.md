@@ -39,7 +39,9 @@ Vertriebsdetails: VK-Rundung pro Hersteller (Standard: auf 10 Cent aufrunden; au
 Faktor VK/EK mit einer Nachkommastelle,
 Marge (Rohertrag in % vom VK) in Prüfung und Export, doppelte Zeilen mit gleichem Preis zählen einmal,
 „entfällt“-Vermerke des Herstellers werden erkannt (alter Preis bleibt, Hinweis in der Prüfung),
-Deckblätter werden übersprungen, eine allgemeine „Preis“-Spalte wird laut Hersteller-Einstellung als EK bzw. UVP gelesen.
+Deckblätter werden übersprungen, eine allgemeine „Preis“-Spalte wird laut Hersteller-Einstellung als EK bzw. UVP gelesen,
+Herstellerartikelnummer (Häkchen beim Hersteller; 4–5 Ziffern, ggf. 1–2 Buchstaben) wird als Spalte automatisch erkannt
+und steht in der neuen Preisliste als eigene Spalte und vor der Bezeichnung („12345 Bezeichnung“).
 
 Testdaten für den kompletten Ablauf: `beispiel-daten/` (erzeugt mit `python beispiel-daten/erzeuge_testdaten.py`),
 automatisch durchgespielt in `tests/test_e2e_szenarien.py`.

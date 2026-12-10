@@ -90,6 +90,7 @@ class RowResult:
     quantity: Decimal | None
     messages: list[tuple[str, str, str, str | None]]  # (level, code, text, column)
     calc_factor: Decimal | None = None
+    extra_number: str | None = None  # Herstellerartikelnummer (Zusatz zur Artikelnummer)
 
     @property
     def status(self) -> str:
@@ -279,6 +280,7 @@ def process_row(sheet: SheetData, row_idx: int, row: list, cfg: ImportConfig) ->
         quantity=quantity,
         messages=messages,
         calc_factor=calc_factor,
+        extra_number=(cell_text(_get(row, m.get("extra_number"))) or "")[:50] or None,
     )
 
 
@@ -384,6 +386,7 @@ def run_import(db: Session, price_list_id: int, sheet: SheetData, cfg: ImportCon
             "unit": r.unit,
             "status": status,
             "calc_factor": r.calc_factor,
+            "extra_number": r.extra_number,
         })
         for p in r.prices:
             price_rows.append({"id": next_price, "article_id": aid, **p})

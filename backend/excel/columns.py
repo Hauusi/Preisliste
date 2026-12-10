@@ -31,8 +31,12 @@ FIELDS: dict[str, str] = {
     "currency": "Währung",
     "valid_from": "Gültig ab",
     "calc_factor": "Kalk (Faktor je Artikel)",
+    "extra_number": "Herstellerartikelnummer",
 }
 PRICE_FIELDS = ("supplier_price", "list_price", "rrp")
+# Herstellerartikelnummer (Zusatz zur Artikelnummer): 4–5 Ziffern, davor oder dahinter höchstens 2 Buchstaben
+EXTRA_NUMBER_RE = re.compile(r"[A-Za-z]{0,2}\d{4,5}[A-Za-z]{0,2}")
+EXTRA_NUMBER_SHARE = 0.9  # so viele Werte einer Spalte müssen passen
 QUANTITY_TOKENS = {"moq", "menge", "mindestmenge", "staffel", "staffelmenge", "qty", "quantity"}
 HEADER_SCAN_ROWS = 30
 
@@ -319,6 +323,60 @@ def detect_columns(
         header_row=header_row, header_rows=header_rows, columns=guesses,
         decimal_separators=seps, notes=notes,
     )
+
+
+def _plain_text(value) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def is_extra_number(value) -> bool:
+    """1234, 12345, A1234, AB12345, 1234B, 12345CD (Excel-Zahl 12345.0 zählt als 12345)."""
+    if is_empty(value) or isinstance(value, bool):
+        return False
+    return EXTRA_NUMBER_RE.fullmatch(_plain_text(value)) is not None
+
+
+def apply_extra_number(sheet: SheetData, detection: Detection) -> tuple[ColumnGuess | None, str | None]:
+    """Spalte der Herstellerartikelnummer setzen (nur für Hersteller mit diesem Schalter).
+
+    Gesucht wird in Spalten ohne Zuordnung: mindestens 3 Werte, davon mindestens 90 % im Format der
+    Herstellerartikelnummer. Passen mehrere Spalten, gewinnt nur eine, deren Werte (fast) alle verschieden sind;
+    sonst wird nicht geraten. Ergebnis: (Spalte oder None, Hinweis bei Mehrdeutigkeit).
+    """
+    found = next((c for c in detection.columns if c.field == "extra_number"), None)
+    if found is not None:
+        return found, None
+    candidates = []
+    for c in detection.columns:
+        if c.field or c.alt_field:
+            continue
+        values = _column_values(sheet, detection.header_row, c.index)
+        if len(values) < 3:
+            continue
+        hits = sum(1 for v in values if is_extra_number(v))
+        if hits / len(values) >= EXTRA_NUMBER_SHARE:
+            texts = [_plain_text(v) for v in values]
+            candidates.append((c, len(set(texts)) / len(texts)))
+    if len(candidates) > 1:
+        unique = [c for c, ratio in candidates if ratio >= 0.95]
+        if len(unique) != 1:
+            names = ", ".join(f"„{c.label or f'Spalte {c.index + 1}'}“" for c, _ in candidates)
+            return None, f"Herstellerartikelnummer: mehrere Spalten möglich ({names}) – bitte zuordnen"
+        candidates = [(unique[0], 1.0)]
+    if not candidates:
+        return None, None
+    chosen = candidates[0][0]
+    tied = [c for c in detection.columns if c.note and f"{FIELDS['article_number']} in mehreren Spalten" in c.note]
+    chosen.field, chosen.score, chosen.source, chosen.note = "extra_number", 0.5, "heuristik", None
+    # Gleichstand bei der Artikelnummer (z. B. „Artikelnummer“ und „Herstellerartikelnummer“):
+    # ist eine der beiden die Herstellerartikelnummer, ist die andere die Artikelnummer
+    rest = [c for c in tied if c is not chosen]
+    if chosen in tied and len(rest) == 1 and not any(c.field == "article_number" for c in detection.columns):
+        rest[0].field, rest[0].score, rest[0].source, rest[0].note = "article_number", 0.9, "synonym", None
+        detection.notes = [n for n in detection.notes if not n.startswith("Artikelnummer-Spalte nicht")]
+    return chosen, None
 
 
 def suggest_manufacturer(

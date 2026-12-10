@@ -102,6 +102,7 @@ async def save_manufacturer(request: Request, db: Session = Depends(get_db), use
     # Neuanlage aus der Übersicht schickt nur Name/Kürzel: übrige Felder mit Standardwerten
     full = current is not None or "list_basis" in form
     ignore = form.get("ignore_leading_zeros") == "1" if full or "ignore_leading_zeros" in form else True
+    extra_number = form.get("has_extra_number") == "1"  # Herstellerartikelnummer in der Herstellerliste
     list_basis = str(form.get("list_basis") or "EK")
     discount = _amount(form, "dealer_discount")
     threshold = _amount(form, "review_threshold") or parse_amount("5", ",")
@@ -150,6 +151,7 @@ async def save_manufacturer(request: Request, db: Session = Depends(get_db), use
     if factor is not None:
         rule_id = current.default_rule_id if current else None  # Faktor bestimmt die Standardregel
     values = {"name": name, "aliases": aliases, "ignore_leading_zeros": ignore, "code": code,
+              "has_extra_number": extra_number,
               "default_rule_id": rule_id, "list_basis": list_basis,
               "dealer_discount": discount.value if discount else None, "review_threshold": threshold.value,
               "list_currency": list_currency, "exchange_rate": rate.value if rate and list_currency != "EUR" else None}

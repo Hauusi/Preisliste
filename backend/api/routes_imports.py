@@ -190,6 +190,12 @@ def preview(request: Request, list_id: int, sheet: str | None = None, header_row
         pv = build_preview(db, pl, settings, sheet, _int(header_row), _int(header_rows))
     except ExcelRejected as exc:
         raise HTTPException(400, str(exc))
+    m = db.get(Manufacturer, pv.manufacturer_suggestion) if pv.manufacturer_suggestion else None
+    if m is not None and m.has_extra_number:
+        # wie auf der Prüfseite: Spalte der Herstellerartikelnummer vorauswählen
+        from backend.excel.columns import apply_extra_number
+
+        apply_extra_number(pv.sheet, pv.detection)
     return render(request, "import_preview.html", {
         "pl": pl, "pv": pv, "fields": FIELDS, "error": None, "ai": _ai_columns(db, ki_job, pl, user, pv),
         "step": 2,
