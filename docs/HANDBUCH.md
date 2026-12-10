@@ -104,6 +104,7 @@ Menü **Hersteller** → Name und Kürzel eingeben → „Anlegen“, danach die
 | **Währung der Herstellerliste** | EUR, USD, CHF, SEK, NOK, DKK, GBP, PLN, CZK. Bei Fremdwährung ist der **Umrechnungskurs** Pflicht (1 SEK = 0,095 EUR). Unsere eigene Liste ist immer in Euro. |
 | **Prüfschwelle %** | ab dieser EK-Änderung (Standard 5 %, Erhöhung oder Senkung) muss ein Artikel im Abgleich geprüft werden |
 | **Führende Nullen ignorieren** | rein numerische Nummern: `00123` = `123` |
+| **Herstellerartikelnummer** | Häkchen „Liste enthält zusätzlich eine Herstellerartikelnummer“: der Hersteller führt neben der Artikelnummer eine eigene Nummer mit **4–5 Ziffern, ggf. 1–2 Buchstaben davor oder dahinter** (`12345`, `A1234`, `1234B`). Die Spalte wird beim Einspielen automatisch erkannt (Abschnitt 5). In der **neuen Preisliste** steht sie als eigene Spalte „Herstellerartikelnummer“ und vor der Bezeichnung (`12345 Bezeichnung`). Standard: aus. |
 
 **Ausnahmen (andere Kalkulation für einzelne Artikel):**
 
@@ -139,6 +140,7 @@ Nach dem Hochladen erkennt das Tool selbst und zeigt zur Kontrolle:
 | **Währung** | aus Spaltenüberschriften/Titelzeilen, sonst Hersteller-Einstellung |
 | **Kürzel in den Nummern** | stehen die Nummern schon mit Kürzel in der Datei, wird es beim Speichern abgeschnitten |
 | **Teilliste** | enthält die Herstellerliste weniger als die Hälfte unserer Artikel, wird „Teilliste“ (Preiserhöhung einzelner Serien) vorgeschlagen |
+| **Herstellerartikelnummer** | nur bei Herstellern mit diesem Häkchen: unter den nicht zugeordneten Spalten die, deren Werte (mindestens 3, davon ≥ 90 %) aus 4–5 Ziffern mit höchstens 2 Buchstaben davor oder dahinter bestehen. Die Überschrift ist egal. Passen mehrere Spalten, gewinnt nur eine mit (fast) lauter verschiedenen Werten, sonst wird nicht geraten (Hinweis, unter „Spalten anpassen“ zuordnen). Haben „Artikelnummer“ und „Herstellerartikelnummer“ dieselbe Überschriften-Wertung, ist die Spalte im Nummernformat die Herstellerartikelnummer. Sichtbar als Spalte „Herstellerartikelnr.“ in der Beispieltabelle und vorausgewählt unter „Spalten anpassen“; wird keine gefunden, erscheint ein Hinweis (blockiert nicht) |
 
 Alles lässt sich auf der Seite umstellen (Hersteller, Art, Währung, Kürzel, Umfang). „**Spalten anpassen**“ öffnet
 die Detailzuordnung. **Blockierende Punkte** (rot) müssen behoben sein, bevor „Starten“ geht, z. B. fehlende
@@ -243,7 +245,9 @@ Danach zusätzlich verfügbar: **Preisänderungen für Kunden** (nur Artikel mit
 gültig ab). Vor dem Abschluss gibt es den **Entwurf-Export** (deutlich als ENTWURF gekennzeichnet).
 
 **Excel „Neue Preisliste“** (Blätter Zusammenfassung, Neue Preisliste, Zu prüfen): Artikelnummer mit Kürzel,
-Herstellerpreis mit Währung (in der endgültigen Liste nur bei UVP-Listen oder Fremdwährung, sonst ist er gleich dem
+Original-Nr., bei Herstellern mit Herstellerartikelnummer die Spalte **Herstellerartikelnummer** (aus der neuen
+Herstellerliste, sonst wie bisher) und die Nummer **vor der Bezeichnung** („12345 LED Arbeitsscheinwerfer“, nicht
+doppelt, wenn sie dort schon steht), Herstellerpreis mit Währung (in der endgültigen Liste nur bei UVP-Listen oder Fremdwährung, sonst ist er gleich dem
 EK neu), EK alt/neu/Δ%, VK alt/neu/Δ%, Faktor VK/EK, Marge %, Währung und eine leere Spalte
 **Kennzeichnung** zum Ausfüllen. Status, Prüfhinweise und Entscheidung stehen nur im **Entwurf-Export**. Regel, Rechenweg, Gegenrechnung und wer wann geprüft hat stehen nicht
 in der Excel-Ausgabe, sondern in der App (Prüfseite, „Rechenweg“ je Zeile, Protokoll).
@@ -766,11 +770,11 @@ Ein Prozess, ein Worker (`--workers 1`), weil SQLite und die Jobs im Prozess lau
 | Tabelle | Inhalt |
 |---|---|
 | `users`, `sessions` | Konten (Argon2id), Sitzungen (nur SHA-256 des Cookies gespeichert, CSRF-Token) |
-| `manufacturers` | Hersteller je Besitzer: Kürzel, Aliase, EK/UVP, Rabatt, Währung, Kurs, Schwelle, Standardregel |
+| `manufacturers` | Hersteller je Besitzer: Kürzel, Aliase, EK/UVP, Rabatt, Währung, Kurs, Schwelle, Standardregel, Schalter Herstellerartikelnummer (`has_extra_number`) |
 | `rules`, `rule_versions` | Regeln; Versionen per DB-Trigger unveränderlich (kein UPDATE/DELETE) |
 | `rule_exceptions` | Ausnahmen je Hersteller: ARTIKEL / PREFIX / SERIE → Regel |
-| `price_lists`, `articles`, `article_prices`, `import_messages` | Listen (Art UNSERE/HERSTELLER, Status ENTWURF → WARTESCHLANGE → IMPORTIERT), Artikel (Nummer, normalisiert, Kalk), Preise (EK/LISTE/UVP, Staffel, Währung), Meldungen |
-| `price_updates`, `price_update_items` | Jahresabgleich mit Momentaufnahme der Einstellungen; je Artikel EK/VK alt/neu, Status, Prüfgründe, Entscheidung NEU/ALT/MANUELL, Rechenweg, Gegenrechnung, KI-Hinweis |
+| `price_lists`, `articles`, `article_prices`, `import_messages` | Listen (Art UNSERE/HERSTELLER, Status ENTWURF → WARTESCHLANGE → IMPORTIERT), Artikel (Nummer, normalisiert, Kalk, Herstellerartikelnummer `extra_number`), Preise (EK/LISTE/UVP, Staffel, Währung), Meldungen |
+| `price_updates`, `price_update_items` | Jahresabgleich mit Momentaufnahme der Einstellungen; je Artikel Herstellerartikelnummer, EK/VK alt/neu, Status, Prüfgründe, Entscheidung NEU/ALT/MANUELL, Rechenweg, Gegenrechnung, KI-Hinweis |
 | `calculation_runs`, `calculation_results` | Kalkulationen mit Rechenweg |
 | `comparisons`, `comparison_items`, `match_decisions`, `ai_match_suggestions` | Vergleiche, gespeicherte Zuordnungsentscheidungen (auch im Abgleich genutzt), KI-Vorschläge |
 | `jobs` | Hintergrundjobs (IMPORT, AI_COLUMNS, AI_MATCH, AI_UPDATE_MATCH, AI_RULE) |

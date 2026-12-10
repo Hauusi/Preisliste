@@ -93,8 +93,8 @@
   <section class="card">
     <div class="card-head"><h2>So wird importiert</h2><a class="button ghost" href="/import/{{ pl.id }}/spalten">Spalten anpassen</a></div>
     <div class="scroll"><table class="compact-table">
-      <thead><tr><th>Artikelnummer</th><th>Bezeichnung</th>{% if "supplier_price" in p.cols.mapping %}<th class="num">EK</th>{% endif %}{% if "list_price" in p.cols.mapping %}<th class="num">VK</th>{% endif %}{% if "rrp" in p.cols.mapping %}<th class="num">UVP</th>{% endif %}</tr></thead>
-      <tbody>{% for r in p.sample %}<tr><td><b>{{ r.display }}</b>{% if p.strip_code and r.display != r.raw %} <span class="hint">(in der Datei: {{ r.raw }})</span>{% endif %}</td><td>{{ r.description or "" }}</td>
+      <thead><tr><th>Artikelnummer</th>{% if "extra_number" in p.cols.mapping %}<th>Herstellerartikelnr.</th>{% endif %}<th>Bezeichnung</th>{% if "supplier_price" in p.cols.mapping %}<th class="num">EK</th>{% endif %}{% if "list_price" in p.cols.mapping %}<th class="num">VK</th>{% endif %}{% if "rrp" in p.cols.mapping %}<th class="num">UVP</th>{% endif %}</tr></thead>
+      <tbody>{% for r in p.sample %}<tr><td><b>{{ r.display }}</b>{% if p.strip_code and r.display != r.raw %} <span class="hint">(in der Datei: {{ r.raw }})</span>{% endif %}</td>{% if "extra_number" in p.cols.mapping %}<td>{{ r.extra or "" }}</td>{% endif %}<td>{{ r.description or "" }}</td>
         {% if "supplier_price" in p.cols.mapping %}<td class="num">{{ r.ek | price }}</td>{% endif %}{% if "list_price" in p.cols.mapping %}<td class="num">{{ r.vk | price }}</td>{% endif %}{% if "rrp" in p.cols.mapping %}<td class="num">{{ r.uvp | price }}</td>{% endif %}</tr>{% endfor %}</tbody>
     </table></div>
     <p class="hint m0">Erkannte Spalten: {% for f, i in p.cols.mapping.items() %}{{ fields[f] }}{% if not loop.last %} · {% endif %}{% endfor %} · Kopfzeile in Excel-Zeile {{ p.cols.header_row }}</p>

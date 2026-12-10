@@ -194,6 +194,17 @@ def export_calculation(db: Session, run: CalculationRun) -> bytes:
     return buf.getvalue()
 
 
+def with_extra_number(description: str | None, extra: str | None) -> str | None:
+    """Herstellerartikelnummer vor die Bezeichnung: „12345 Bezeichnung“ (nicht doppelt, wenn sie schon davor steht)."""
+    if not extra:
+        return description
+    if not description:
+        return extra
+    if description == extra or description.startswith(f"{extra} "):
+        return description
+    return f"{extra} {description}"
+
+
 def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
     """Jahresabgleich: neue EK/VK-Liste mit unseren Artikeln. Entwurf deutlich gekennzeichnet."""
     from backend.comparison.update import REASON_LABELS, STATUS_LABELS as UL, vk_factor
@@ -237,7 +248,13 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
     # „Kennzeichnung“ bleibt leer zum Ausfüllen.
     # Herstellerpreis nur, wenn er sich vom EK unterscheidet (UVP-Liste oder Fremdwährung) – sonst doppelt
     source_cols = draft or upd.price_type == "UVP" or (upd.list_currency or "EUR") != "EUR"
-    cols = [("Artikelnummer", 18), ("Original-Nr.", 16), ("Bezeichnung", 40)]
+    # Hersteller mit Herstellerartikelnummer (Schalter beim Hersteller): eigene Spalte und vor der Bezeichnung
+    extra_ids = set(db.scalars(select(Manufacturer.id).where(Manufacturer.has_extra_number.is_(True))))
+    extra_col = any(i.manufacturer_id in extra_ids for i in items)
+    cols = [("Artikelnummer", 18), ("Original-Nr.", 16)]
+    if extra_col:
+        cols += [("Herstellerartikelnummer", 16)]
+    cols += [("Bezeichnung", 40)]
     if source_cols:
         cols += [("Herstellerpreis", 14), ("Währung Hersteller", 10)]
     cols += [("EK alt", 12), ("EK neu", 12), ("EK Δ%", 10), ("VK alt", 12),
@@ -255,7 +272,12 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
         ek_pct = (percent_change(i.old_amount, i.final_ek)
                   if i.old_amount and i.old_amount > PLACEHOLDER_EK and i.final_ek is not None else None)
         vk_pct = percent_change(i.vk_old, i.final_vk) if i.vk_old and i.final_vk is not None else None
-        row = [with_code(i.article_number, codes.get(i.manufacturer_id)), i.article_number, i.description]
+        row = [with_code(i.article_number, codes.get(i.manufacturer_id)), i.article_number]
+        if extra_col:
+            extra = i.extra_number if i.manufacturer_id in extra_ids else None
+            row += [extra, with_extra_number(i.description, extra)]
+        else:
+            row.append(i.description)
         if source_cols:
             row += [main.money(i.source_amount), i.source_currency]
         row += [main.money(i.old_amount), main.money(i.final_ek),

@@ -198,6 +198,8 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
     currency = (ek_old_p or vk_old_p).currency if (ek_old_p or vk_old_p) else "EUR"
     row = {"base_article_id": base.id, "manufacturer_id": base.manufacturer_id,
            "article_number": base.article_number, "description": base.description,
+           # Herstellerartikelnummer: aus der neuen Herstellerliste, sonst wie bisher in unserer Liste
+           "extra_number": (source.extra_number if source is not None else None) or base.extra_number,
            "old_amount": ek_old, "vk_old": vk_old, "currency": currency, "source_article_id": None,
            "match_method": method, "source_amount": None, "source_currency": None, "new_amount": None,
            "calculated_amount": None, "difference": None, "difference_percent": None, "vk_difference": None,
@@ -556,7 +558,8 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
         art = Article(price_list_id=pl.id, source_row=old.source_row, article_number=old.article_number,
                       article_number_normalized=old.article_number_normalized, manufacturer_id=old.manufacturer_id,
                       manufacturer_raw=old.manufacturer_raw, description=old.description, category=old.category,
-                      unit=old.unit, status=old.status, calc_factor=old.calc_factor)
+                      unit=old.unit, status=old.status, calc_factor=old.calc_factor,
+                      extra_number=item.extra_number)
         db.add(art)
         db.flush()
         cur = item.currency or "EUR"
@@ -572,7 +575,8 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
         art = Article(price_list_id=pl.id, source_row=old.source_row, article_number=old.article_number,
                       article_number_normalized=old.article_number_normalized, manufacturer_id=old.manufacturer_id,
                       manufacturer_raw=old.manufacturer_raw, description=old.description, category=old.category,
-                      unit=old.unit, status=old.status, calc_factor=old.calc_factor)
+                      unit=old.unit, status=old.status, calc_factor=old.calc_factor,
+                      extra_number=old.extra_number)
         db.add(art)
         db.flush()
         for p in old.prices:
