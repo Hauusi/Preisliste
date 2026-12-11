@@ -191,13 +191,25 @@ unserer Artikel:
 
 Artikel, die nur in der Herstellerliste stehen, werden ignoriert (sie gehören nicht zu unserem Sortiment).
 
+**Doppelte Artikelnummern** (gleiche Nummer mehrfach in einer Liste; „führende Nullen ignorieren“ wird beachtet).
+Die neue Preisliste enthält jede Nummer nur einmal.
+
+| Wo | gleicher Preis | unterschiedlicher Preis |
+|---|---|---|
+| **Herstellerliste** (verglichen wird EK bzw. UVP) | zählt einmal (erste Zeile), keine Prüfung | **Zuordnung unklar**: im Abgleich die richtige Zeile wählen (Auswahl zeigt Zeile, Preis, Bezeichnung) oder „kein Treffer – alten EK/VK behalten“. Nie in der Sammelbestätigung, keine KI |
+| **Unsere Liste** (verglichen werden EK, VK und Kalk) | zählt einmal (erste Zeile), Hinweis „zählt einmal“ | **Prüfgrund „Artikelnummer doppelt“**: die erste Zeile gilt, der Hinweis nennt alle Zeilen mit EK/VK; bestätigen oder VK von Hand. Die anderen Zeilen entfallen in der neuen Liste |
+
+Bei unserer Liste reicht gleicher EK allein nicht für „einmal ohne Prüfung“: weicht VK oder Kalk ab, wird geprüft,
+weil der alte VK bzw. die Kalk den neuen VK bestimmen kann. Gleiche Nummer bei uns nur über Kürzel gleich
+(`RA123` und `123`) bleibt ein Fehler: bitte in der Excel-Datei bereinigen.
+
 ### Status je Artikel
 
 | Status | Bedeutung |
 |---|---|
 | in Ordnung | keine Auffälligkeit, nichts zu tun |
 | Preisänderung | mindestens ein Prüfgrund (unten), muss bestätigt werden |
-| Zuordnung unklar | möglicher Treffer, bitte Kandidat oder „kein Treffer“ wählen |
+| Zuordnung unklar | möglicher Treffer bzw. doppelte Nummer in der Herstellerliste mit unterschiedlichem Preis: bitte Kandidat/Zeile oder „kein Treffer“ wählen |
 | fehlt beim Hersteller | nicht in der Herstellerliste, alter EK/VK bleibt |
 | nicht in Teilliste | bei Teillisten: unverändert, nichts zu tun |
 | Fehler | Berechnung nicht möglich (z. B. kein Preis, Kurs fehlt, Gegenrechnung abweichend), alter Preis bleibt |
@@ -216,6 +228,7 @@ Artikel, die nur in der Herstellerliste stehen, werden ignoriert (sie gehören n
 | Preis ist 0 | | prüfen |
 | kein EK / kein VK im Vorjahr | | neuer Preis |
 | Kalkulation nicht automatisch nachrechenbar | Regel mit Formel/Staffel, keine Gegenrechnung möglich | prüfen |
+| **Artikelnummer doppelt mit unterschiedlichem Preis** | Nummer steht mehrfach in unserer Liste mit anderem EK, VK oder Kalk | erste Zeile gilt, alle Zeilen im Hinweis; prüfen |
 
 ### Prüfen
 
@@ -225,7 +238,8 @@ Artikel, die nur in der Herstellerliste stehen, werden ignoriert (sie gehören n
   „durchgesehen“ setzen, dann klicken. Nimmt nie unklare Zuordnungen oder Fehler mit; fehlende Artikel werden mit
   „alter Preis bleibt“ bestätigt. Der Knopf erscheint nur, wenn es etwas gesammelt zu bestätigen gibt.
 - **Zuordnung unklar:** Kandidat wählen oder „kein Treffer – alten EK/VK behalten“. Die Entscheidung wird gespeichert
-  und in künftigen Abgleichen wiederverwendet.
+  und in künftigen Abgleichen wiederverwendet. Bei doppelter Nummer in der Herstellerliste wird die **Zeile** gewählt
+  („Zeile 4: 11,00 EUR – …“); das gilt nur für diesen Abgleich.
 - **Einzelne Artikel anders kalkulieren** (aufklappbar, öffnet sich beim Anhaken): Artikel anhaken → Faktor
   (z. B. 2,8) oder Regel → gilt dauerhaft.
 - **Zurücknehmen** macht eine Bestätigung rückgängig.
@@ -268,6 +282,8 @@ Menü **Neue Artikel** → Zeilen einfügen (z. B. aus Excel kopiert), Tab- oder
 - Hersteller wird am **Kürzel** erkannt (`NL984-9020` → Nordic Lights). Mehrdeutige Kürzel werden nicht geraten.
 - **EK:** aus der Zeile, sonst aus der neuesten Herstellerliste (mit Rabatt/Kurs wie im Abgleich).
 - **VK:** Standardregel bzw. Ausnahme des Artikels, mit Gegenrechnung.
+- Steht die Nummer mehrfach in der Herstellerliste: gleicher Preis = zählt einmal, unterschiedlicher Preis = nicht
+  aufgenommen, EK in der Zeile mit angeben.
 - Nicht aufgenommen werden: doppelt eingefügte, schon vorhandene, VK unter EK, Preis 0, kein Kürzel, keine
   aktuelle Liste.
 

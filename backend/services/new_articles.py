@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.comparison.update import (
     REASON_LABELS,
     _Ctx,
+    _same_price,
     compute_item,
     manufacturer_settings,
     snapshot_exceptions,
@@ -187,9 +188,13 @@ def analyze(db: Session, text: str, user) -> list[Row]:
             if not found:
                 row.errors.append("Nicht in einer Herstellerliste gefunden – EK in der Zeile mit angeben")
                 continue
-            if len(found) > 1:
-                row.errors.append(f"In „{where.name}“ mehrfach vorhanden – wird nicht geraten")
+            found = sorted(found, key=lambda a: (a.source_row, a.id))
+            if len(found) > 1 and not _same_price(found, st["basis"]):
+                row.errors.append(f"In „{where.name}“ mehrfach mit unterschiedlichem Preis – EK in der Zeile mit "
+                                  "angeben")
                 continue
+            if len(found) > 1:
+                row.hints.append(f"Steht {len(found)}× in „{where.name}“ mit gleichem Preis – zählt einmal")
             source = found[0]
             row.source_list = where
             if source.article_number and source.article_number != rest:

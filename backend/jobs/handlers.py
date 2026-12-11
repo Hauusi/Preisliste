@@ -275,7 +275,8 @@ def update_targets(db, upd_id: int) -> list[tuple[int, list[int]]]:
         if i.reviewed_at or i.status not in ("NICHT_IN_HERSTELLERLISTE", "NICHT_EINDEUTIG"):
             continue
         if i.status == "NICHT_EINDEUTIG" and i.candidates:
-            targets.append((i.id, [c["new_id"] for c in i.candidates][:AI_CANDIDATES]))
+            if not any(c.get("dublette") for c in i.candidates):  # doppelte Zeile: Preis wählt der Mensch
+                targets.append((i.id, [c["new_id"] for c in i.candidates][:AI_CANDIDATES]))
             continue
         base = db.get(Article, i.base_article_id)
         if not base or not base.article_number:

@@ -167,8 +167,9 @@
           <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="zuordnen">
             <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">
-            <select name="new_id" required><option value="">– Treffer wählen –</option>
-              {% for c in i.candidates or [] %}<option value="{{ c.new_id }}">{{ c.number }} {{ c.description or "" }} ({{ c.score }} %)</option>{% endfor %}
+            {% set dup = i.candidates and i.candidates[0].dublette %}
+            <select name="new_id" required><option value="">{{ "– Zeile wählen –" if dup else "– Treffer wählen –" }}</option>
+              {% for c in i.candidates or [] %}{% if c.dublette %}<option value="{{ c.new_id }}">Zeile {{ c.row }}: {{ c.price | money if c.price else "kein Preis" }} {{ c.currency or "" }} – {{ c.description or "" }}</option>{% else %}<option value="{{ c.new_id }}">{{ c.number }} {{ c.description or "" }} ({{ c.score }} %)</option>{% endif %}{% endfor %}
               <option value="kein">kein Treffer – alten EK/VK behalten</option>
             </select>
             <button type="submit">übernehmen</button>

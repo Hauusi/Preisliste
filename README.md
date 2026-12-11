@@ -37,7 +37,9 @@ Nach dem Login: Kachel-Startseite des **Sales Assistant**, Modul **Preisliste** 
 
 Vertriebsdetails: VK-Rundung pro Hersteller (Standard: auf 10 Cent aufrunden; außerdem Cent, volle Euro, ,90/,95/,99 – Endungen runden immer auf),
 Faktor VK/EK mit einer Nachkommastelle,
-Marge (Rohertrag in % vom VK) in Prüfung und Export, doppelte Zeilen mit gleichem Preis zählen einmal,
+Marge (Rohertrag in % vom VK) in Prüfung und Export, doppelte Artikelnummern (Herstellerliste oder unsere Liste) mit
+gleichem Preis zählen einmal, mit unterschiedlichem Preis werden sie von Hand geprüft (Herstellerliste: Zeile wählen),
+die neue Liste enthält jede Nummer nur einmal,
 „entfällt“-Vermerke des Herstellers werden erkannt (alter Preis bleibt, Hinweis in der Prüfung),
 Deckblätter werden übersprungen, eine allgemeine „Preis“-Spalte wird laut Hersteller-Einstellung als EK bzw. UVP gelesen,
 Herstellerartikelnummer (Häkchen beim Hersteller; 4–5 Ziffern, ggf. 1–2 Buchstaben) wird als Spalte automatisch erkannt
