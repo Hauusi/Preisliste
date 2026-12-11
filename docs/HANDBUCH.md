@@ -104,7 +104,7 @@ Menü **Hersteller** → Name und Kürzel eingeben → „Anlegen“, danach die
 | **Währung der Herstellerliste** | EUR, USD, CHF, SEK, NOK, DKK, GBP, PLN, CZK. Bei Fremdwährung ist der **Umrechnungskurs** Pflicht (1 SEK = 0,095 EUR). Unsere eigene Liste ist immer in Euro. |
 | **Prüfschwelle %** | ab dieser EK-Änderung (Standard 5 %, Erhöhung oder Senkung) muss ein Artikel im Abgleich geprüft werden |
 | **Führende Nullen ignorieren** | rein numerische Nummern: `00123` = `123` |
-| **Herstellerartikelnummer** | Häkchen „Liste enthält zusätzlich eine Herstellerartikelnummer“: der Hersteller führt neben der Artikelnummer eine eigene Nummer mit **4–5 Ziffern, ggf. 1–2 Buchstaben davor oder dahinter** (`12345`, `A1234`, `1234B`). Die Spalte wird beim Einspielen automatisch erkannt (Abschnitt 5). In der **neuen Preisliste** steht sie als eigene Spalte „Herstellerartikelnummer“ und vor der Bezeichnung (`12345 Bezeichnung`). Standard: aus. |
+| **Herstellerartikelnummer** | Häkchen „Liste enthält zusätzlich eine Herstellerartikelnummer“ (gleiche Artikelnummer mit anderer Herstellerartikelnummer = eigene Version, siehe Abschnitt 6): der Hersteller führt neben der Artikelnummer eine eigene Nummer mit **4–5 Ziffern, ggf. 1–2 Buchstaben davor oder dahinter** (`12345`, `A1234`, `1234B`). Die Spalte wird beim Einspielen automatisch erkannt (Abschnitt 5). In der **neuen Preisliste** steht sie als eigene Spalte „Herstellerartikelnummer“ und vor der Bezeichnung (`12345 Bezeichnung`). Standard: aus. |
 
 **Ausnahmen (andere Kalkulation für einzelne Artikel):**
 
@@ -162,7 +162,8 @@ Besonderheiten:
 
 Jede Zeile bekommt einen Status **OK / WARNUNG / UNKLAR / FEHLER**, Details unter „Meldungen“ der Liste:
 fehlende Artikelnummer oder Preis, negativer Preis, Preis 0, unbekannte Währung, **mehrdeutige Zahl** („1.234“ –
-deutsch oder englisch? wird nur mit eindeutigem Trennzeichen der Spalte aufgelöst), doppelte Artikelnummer,
+deutsch oder englisch? wird nur mit eindeutigem Trennzeichen der Spalte aufgelöst), doppelte Artikelnummer (nicht
+bei anderer Herstellerartikelnummer: das ist eine eigene Version),
 Staffelzeilen (gleiche Nummer, verschiedene Mengen werden zu Staffelpreisen zusammengefasst), „entfällt“-Vermerke
 des Herstellers (Information statt Fehler), Kalk außerhalb 0–100.
 
@@ -191,8 +192,19 @@ unserer Artikel:
 
 Artikel, die nur in der Herstellerliste stehen, werden ignoriert (sie gehören nicht zu unserem Sortiment).
 
-**Doppelte Artikelnummern** (gleiche Nummer mehrfach in einer Liste; „führende Nullen ignorieren“ wird beachtet).
-Die neue Preisliste enthält jede Nummer nur einmal.
+**Versionen mit Herstellerartikelnummer:** Gleiche Artikelnummer mit **anderer Herstellerartikelnummer** (z. B.
+`VBV-770HM(TA)` mit 6212 und 6212A) ist eine **eigene Version**, keine Dublette – egal ob der Preis gleich ist oder
+nicht. Zugeordnet wird über Artikelnummer + Herstellerartikelnummer (Methode „HST_NR“), jede Version ist eine eigene
+Position in der neuen Preisliste. Dafür muss unsere Liste die Herstellerartikelnummer kennen (Spalte in unserer
+Excel-Liste oder aus dem letzten Abgleich übernommen). Steht eine Version **nur beim Hersteller** (z. B. 6212B neu),
+wird sie als **neue Position** aufgenommen: Nummer, Bezeichnung und Kalk von unserem Artikel, EK aus der
+Herstellerliste, VK nach Kalkulation, Prüfgrund „neue Version beim Hersteller“ (bestätigen, auch per
+Sammelbestätigung). Sie steht direkt unter ihrem Artikel. Gilt nur bei Herstellern mit Häkchen „Herstellerartikelnummer“.
+In der Prüfung steht die Herstellerartikelnummer neben der Artikelnummer („Hst.-Nr. 6212A“), die Suche findet sie.
+Eine Ausnahme über „anders kalkulieren“ gilt für die Artikelnummer, also für alle Versionen.
+
+**Doppelte Artikelnummern** (gleiche Nummer **und** gleiche bzw. keine Herstellerartikelnummer mehrfach in einer Liste;
+„führende Nullen ignorieren“ wird beachtet). Die neue Preisliste enthält jede Nummer nur einmal.
 
 | Wo | gleicher Preis | unterschiedlicher Preis |
 |---|---|---|

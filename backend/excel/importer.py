@@ -336,11 +336,13 @@ def run_import(db: Session, price_list_id: int, sheet: SheetData, cfg: ImportCon
             else:
                 r.manufacturer_key = str(mid)
 
-    # Gleiche Artikelnummer: Staffel (verschiedene Mengen) oder Dublette
+    # Gleiche Artikelnummer: Staffel (verschiedene Mengen) oder Dublette. Andere Herstellerartikelnummer
+    # (6212 / 6212A) = eigene Version des Artikels, keine Dublette.
     groups: dict[tuple, list[RowResult]] = defaultdict(list)
     for r in results:
         if r.number:
-            groups[(r.manufacturer_key, normalize_article_number(r.number))].append(r)
+            groups[(r.manufacturer_key, normalize_article_number(r.number),
+                    normalize_article_number(r.extra_number or ""))].append(r)
     merged_into: dict[int, RowResult] = {}
     for rows in groups.values():
         if len(rows) < 2:

@@ -172,3 +172,71 @@ def test_spalten_anpassen_waehlt_herstellerartikelnummer_vor(admin_client, tmp_p
         ["LED2", "Light", "12346", "11,00"], ["LED3", "Light", "12347", "11,00"]]))
     page = c.get(r.headers["location"] + "/spalten").text
     assert '<option value="extra_number" selected>Herstellerartikelnummer</option>' in page
+
+
+def test_versionen_gleiche_nummer_andere_herstellerartikelnummer(admin_client, tmp_path, app):
+    """VBV-770HM(TA) mit 6212 und 6212A sind zwei Artikel (Versionen), keine Dublette: beide werden einzeln
+    abgeglichen, ohne Prüfung von Hand. Eine Version nur beim Hersteller kommt als neue Position dazu."""
+    from decimal import Decimal as D
+
+    from backend.models.entities import ImportMessage
+
+    c = admin_client
+    new_manufacturer(c, "Zusatz", "ZU", "2,6", has_extra_number="1")
+    start(c, app, _smart(c, make_xlsx(tmp_path / "Zusatz_unsere_Liste_2026.xlsx", [
+        ["Artikelnummer", "Herstellerartikelnummer", "Bezeichnung", "EK", "VK"],
+        ["VBV-770HM(TA)", "6212", "Blitzleuchte", "200,00", "520,00"],
+        ["VBV-770HM(TA)", "6212A", "Blitzleuchte", "210,00", "546,00"],
+        ["LED1", "4711", "Arbeitsscheinwerfer", "10,00", "26,00"]])))
+    page = _smart(c, make_xlsx(tmp_path / "Zusatz_Preisliste_2027.xlsx", [
+        ["Artikelnummer", "Herstellerartikelnummer", "Bezeichnung", "EK"],
+        ["VBV-770HM(TA)", "6212A", "Beacon", "227,24"],
+        ["VBV-770HM(TA)", "6212", "Beacon", "216,46"],
+        ["LED1", "4711", "Work light", "10,20"],
+        ["LED1", "4711B", "Work light", "10,20"]]))
+    target = start(c, app, page)
+    with session_scope() as db:
+        assert not db.scalars(select(ImportMessage).where(ImportMessage.code == "DOPPELT")).all()
+        upd_id = db.scalars(select(PriceUpdate)).one().id
+    from backend.models.entities import PriceUpdateItem
+
+    with session_scope() as db:
+        items = {(i.article_number, i.extra_number): i for i in db.scalars(
+            select(PriceUpdateItem).where(PriceUpdateItem.update_id == upd_id).order_by(PriceUpdateItem.id))}
+        order = list(items)
+    assert order == [("VBV-770HM(TA)", "6212"), ("VBV-770HM(TA)", "6212A"), ("LED1", "4711"), ("LED1", "4711B")]
+    v1, v2 = items[("VBV-770HM(TA)", "6212")], items[("VBV-770HM(TA)", "6212A")]
+    assert (v1.status, v1.old_amount, v1.final_ek, v1.match_method) == ("OK", D("200.00"), D("216.46"), "HST_NR")
+    assert (v2.status, v2.old_amount, v2.final_ek) == ("OK", D("210.00"), D("227.24"))
+    assert items[("LED1", "4711")].status == "OK"
+    neu = items[("LED1", "4711B")]
+    assert neu.status == "PRUEFEN" and "NEUE_VERSION" in neu.reasons and neu.needs_review
+    assert (neu.old_amount, neu.final_ek, neu.final_vk) == (None, D("10.20"), D("26.60"))
+    assert "Neue Version beim Hersteller (Hst.-Nr. 4711B)" in neu.note and neu.reasons == ["NEUE_VERSION"]
+    page = c.get(target).text
+    assert "Hst.-Nr. 4711B" in page
+
+    # „anders kalkulieren“ rechnet die neue Version ohne alte Preise neu (nicht mit denen von 4711)
+    c.post(f"{target}/ausnahmen", data={"csrf_token": c.csrf, "action": "setzen", "factor": "3",
+                                         "item": [str(neu.id)]})
+    with session_scope() as db:
+        neu = db.get(PriceUpdateItem, neu.id)
+        assert (neu.old_amount, neu.final_ek, neu.final_vk, neu.base_article_id) == \
+            (None, D("10.20"), D("30.60"), items[("LED1", "4711")].base_article_id)
+        assert "NEUE_VERSION" in neu.reasons
+
+    c.post(f"{target}/alle-bestaetigen", data={"csrf_token": c.csrf, "bestaetigt": "ja"})
+    r = c.post(f"{target}/abschliessen", data={"csrf_token": c.csrf}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    rows = list(openpyxl.load_workbook(io.BytesIO(c.get(f"{target}/export").content))["Neue Preisliste"]
+                .iter_rows(min_row=2, values_only=True))
+    assert [r[:4] for r in rows] == [
+        ("ZUVBV-770HM(TA)", "VBV-770HM(TA)", "6212", "6212 Blitzleuchte"),
+        ("ZUVBV-770HM(TA)", "VBV-770HM(TA)", "6212A", "6212A Blitzleuchte"),
+        ("ZULED1", "LED1", "4711", "4711 Arbeitsscheinwerfer"),
+        ("ZULED1", "LED1", "4711B", "4711B Arbeitsscheinwerfer")]
+    with session_scope() as db:
+        adopted = db.get(PriceUpdate, upd_id).adopted_list_id
+        arts = sorted((a.article_number, a.extra_number) for a in db.scalars(
+            select(Article).where(Article.price_list_id == adopted)))
+    assert arts == [("LED1", "4711"), ("LED1", "4711B"), ("VBV-770HM(TA)", "6212"), ("VBV-770HM(TA)", "6212A")]

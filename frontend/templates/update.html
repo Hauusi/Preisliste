@@ -115,7 +115,7 @@
     {% set new = i.decision != "ALT" %}
     <tr class="{{ 'open' if open }}">
       <td class="sel"><input type="checkbox" name="item" value="{{ i.id }}" form="ausnahme-form" aria-label="auswählen"></td>
-      <td class="art"><b>{{ i.article_number | artnr(codes.get(i.manufacturer_id)) }}</b>{% if i.rule_label and i.rule_label.startswith("Ausnahme") %} <span class="badge NEUER_ARTIKEL" title="{{ i.rule_label }}">eigene Kalkulation</span>{% endif %}
+      <td class="art"><b>{{ i.article_number | artnr(codes.get(i.manufacturer_id)) }}</b>{% if i.extra_number %} <span class="small hint extra-nr" title="Herstellerartikelnummer">Hst.-Nr. {{ i.extra_number }}</span>{% endif %}{% if i.rule_label and i.rule_label.startswith("Ausnahme") %} <span class="badge NEUER_ARTIKEL" title="{{ i.rule_label }}">eigene Kalkulation</span>{% endif %}
         <div class="desc">{{ i.description or "" }}</div></td>
       <td class="num"><span class="old">{{ i.old_amount | money }}</span> → <b>{{ i.final_ek | money }}</b>
         {% if i.difference_percent is not none %}<div class="delta {{ 'up' if i.difference_percent > 0 else 'down' if i.difference_percent < 0 else '' }}">{{ "+" if i.difference_percent > 0 else "" }}{{ i.difference_percent | pct }} %</div>{% endif %}

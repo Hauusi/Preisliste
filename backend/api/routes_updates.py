@@ -128,6 +128,7 @@ def update_detail(request: Request, upd_id: int, status: str | None = None, grun
         q = q.strip()[:100]
         stmt = stmt.where(or_(PriceUpdateItem.article_number.ilike(f"%{q}%"),
                               PriceUpdateItem.description.ilike(f"%{q}%"),
+                              PriceUpdateItem.extra_number.ilike(f"%{q}%"),
                               *search_conditions(db, q, PriceUpdateItem.article_number,
                                                  PriceUpdateItem.manufacturer_id)))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
