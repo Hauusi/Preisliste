@@ -351,6 +351,7 @@ progress { width: 320px; max-width: 100%; height: 10px; vertical-align: middle; 
 .review-table td { vertical-align: middle; }
 .review-table td.sel, .review-table th.sel { width: 1%; padding-right: 0; }
 .review-table td.art { min-width: 180px; }
+.review-table td.art .extra-nr { white-space: nowrap; }
 .review-table .desc { color: var(--muted); font-size: .85rem; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-table .old { color: var(--muted); }
 .review-table td.hints { min-width: 220px; max-width: 380px; }

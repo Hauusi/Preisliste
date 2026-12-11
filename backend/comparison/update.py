@@ -66,6 +66,7 @@ REASON_LABELS = {
     "NICHT_GEGENGEPRUEFT": "Kalkulation nicht automatisch nachrechenbar",
     "UNKLAR": "Zuordnung unklar",
     "DOPPELT": "Artikelnummer doppelt mit unterschiedlichem Preis",
+    "NEUE_VERSION": "neue Version beim Hersteller (andere Herstellerartikelnummer)",
     "FEHLT": "fehlt in der Herstellerliste",
     "FEHLER": "Berechnung nicht möglich",
 }
@@ -238,9 +239,18 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
     else:
         row["source_article_id"] = source.id
         _compute_prices(ctx, base, source, row, reasons, notes, keep_old, ek_old, vk_old, currency)
-    group = ctx.base_dups.get(base.id)
+    group = ctx.base_dups.get(base.id) if base.id is not None else None
     if group and _base_duplicate_note(group, reasons, notes) and row["status"] == "OK":
         row["status"] = "PRUEFEN"
+    if method == "NEUE_VERSION":
+        # kein EK/VK im Vorjahr ist bei einer neuen Version selbstverständlich
+        reasons[:] = [r for r in reasons if r not in ("KEIN_ALTER_EK", "KEIN_ALTER_VK")] + ["NEUE_VERSION"]
+        notes.append(f"Neue Version beim Hersteller (Hst.-Nr. {row['extra_number']}) – kommt als eigene Position "
+                     "in die neue Liste")
+        if row["status"] == "OK":
+            row["status"] = "PRUEFEN"
+    if base.id is None:
+        row.pop("base_article_id")  # neue Version: gehört zur Zeile ihres Artikels, wird vom Aufrufer gesetzt
     # Auch bei „alter Preis bleibt“ und „VK von Hand“ den tatsächlichen Faktor zeigen
     row["factor"] = vk_factor(row.get("final_ek"), row.get("final_vk"))
     row["reasons"] = sorted(set(reasons)) or None
@@ -392,11 +402,39 @@ def _ignore_zeros(db: Session) -> set:
     return set(db.scalars(select(Manufacturer.id).where(Manufacturer.ignore_leading_zeros.is_(True))))
 
 
-def _dup_key(manufacturer_id, normalized: str | None, ignore: set):
+def _number_key(manufacturer_id, normalized: str | None, ignore: set):
     """Gleiche Nummer wie im Abgleich: normalisiert, bei „führende Nullen ignorieren“ ohne führende Nullen."""
     if not normalized:
         return None
     return manufacturer_id, strip_zeros(normalized) if manufacturer_id in ignore else normalized
+
+
+def _extra_key(extra: str | None) -> str | None:
+    return normalize_article_number(extra) or None if extra else None
+
+
+def _dup_key(manufacturer_id, normalized: str | None, ignore: set, extra: str | None = None):
+    """Dublette = gleiche Nummer und gleiche Herstellerartikelnummer. Andere Herstellerartikelnummer (6212 / 6212A)
+    = eigene Version des Artikels, keine Dublette."""
+    key = _number_key(manufacturer_id, normalized, ignore)
+    return None if key is None else (*key, _extra_key(extra))
+
+
+def _version_base(sibling: Article, source: Article) -> Article:
+    """Neue Version (andere Herstellerartikelnummer) eines Artikels unserer Liste: unsere Nummer, Bezeichnung und
+    Kalk, aber ohne alte Preise. Wird nicht gespeichert."""
+    return Article(article_number=sibling.article_number, article_number_normalized=sibling.article_number_normalized,
+                   manufacturer_id=sibling.manufacturer_id, description=sibling.description, category=sibling.category,
+                   unit=sibling.unit, calc_factor=sibling.calc_factor, extra_number=source.extra_number,
+                   source_row=sibling.source_row, status="OK", prices=[])
+
+
+def item_base(db: Session, item: PriceUpdateItem) -> Article:
+    """Artikel unserer Liste zur Position (bei einer neuen Version: die Version ohne alte Preise)."""
+    base = db.get(Article, item.base_article_id)
+    if item.match_method == "NEUE_VERSION" and item.source_article_id:
+        return _version_base(base, db.get(Article, item.source_article_id))
+    return base
 
 
 def base_duplicates(db: Session, list_id: int) -> dict[int, list[Article]]:
@@ -404,8 +442,8 @@ def base_duplicates(db: Session, list_id: int) -> dict[int, list[Article]]:
     ignore = _ignore_zeros(db)
     groups = defaultdict(list)
     for r in db.execute(select(Article.id, Article.manufacturer_id, Article.article_number_normalized,
-                               Article.source_row).where(Article.price_list_id == list_id)):
-        key = _dup_key(r.manufacturer_id, r.article_number_normalized, ignore)
+                               Article.source_row, Article.extra_number).where(Article.price_list_id == list_id)):
+        key = _dup_key(r.manufacturer_id, r.article_number_normalized, ignore, r.extra_number)
         if key is not None:
             groups[key].append(r)
     multi = [sorted(g, key=lambda r: (r.source_row, r.id)) for g in groups.values() if len(g) > 1]
@@ -427,7 +465,7 @@ def _drop_identical_duplicates(source: dict, basis: str, ignore: set = frozenset
     gewählt."""
     groups = defaultdict(list)
     for a in source.values():
-        key = _dup_key(a.manufacturer_id, a.article_number_normalized, ignore)
+        key = _dup_key(a.manufacturer_id, a.article_number_normalized, ignore, a.extra_number)
         if key is not None:
             groups[key].append(a)
     drop = set()
@@ -452,16 +490,22 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
         return {a.id: a for a in db.scalars(stmt)}
 
     base, source = load(upd.base_price_list_id), load(upd.source_price_list_id)
-    source = _drop_identical_duplicates(source, ctx.basis, _ignore_zeros(db))
+    ignore = _ignore_zeros(db)
+    source = _drop_identical_duplicates(source, ctx.basis, ignore)
     # Gleiche Nummer mehrfach in unserer Liste: nur die erste Zeile wird abgeglichen und steht in der neuen Liste
     later_rows = {a.id for group in ctx.base_dups.values() for a in group[1:]}
     base = {k: v for k, v in base.items() if k not in later_rows}
     mids = {a.manufacturer_id for a in base.values()}
     mid = upd.base_list.manufacturer_id or (mids.pop() if len(mids) == 1 else None)
     mfr = db.get(Manufacturer, mid) if mid else None
-    result = match_articles(db, base, source, manufacturer_id=mid, prefix=mfr.code if mfr else None)
+    # Versionen (gleiche Nummer, Herstellerartikelnummer 6212 / 6212A): über Nummer + Herstellerartikelnummer zuordnen
+    pre_pairs, pre_cands, used = _match_versions(base, source, ignore, ctx.basis)
+    result = match_articles(db, {k: v for k, v in base.items() if k not in pre_pairs and k not in pre_cands},
+                            {k: v for k, v in source.items() if k not in used},
+                            manufacturer_id=mid, prefix=mfr.code if mfr else None)
     pairs = {old: (new, method) for old, new, method, _ in result.pairs}
-    cand_for_old = defaultdict(list)
+    pairs.update(pre_pairs)
+    cand_for_old = defaultdict(list, pre_cands)
     for new_id, cands in result.unclear.items():
         reason = result.unclear_reason.get(new_id, "")
         if reason.startswith("Nummer mehrfach"):
@@ -488,8 +532,9 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
         else:
             cand_for_old[olds[0]] = [_dup_candidate(a, ctx.basis) for a in arts]
 
+    versions = _new_versions(db, base, source, result.new_only, ignore)
     rows = []
-    for a in sorted(base.values(), key=lambda a: a.source_row):
+    for a in sorted(base.values(), key=lambda a: (a.source_row, a.id)):
         new_id, method = pairs.get(a.id, (None, None))
         row = compute_item(ctx, a, source.get(new_id) if new_id else None, method, cand_for_old.get(a.id))
         if a.id in duplicate_old:
@@ -497,11 +542,57 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
                        final_ek=row["old_amount"], final_vk=row["vk_old"],
                        note="Artikelnummer kommt in einer Liste mehrfach vor – bitte in der Excel-Datei bereinigen")
         rows.append({"update_id": upd.id, **row})
+        for s in versions.get(a.id, []):  # neue Version direkt hinter ihrem Artikel
+            rows.append({"update_id": upd.id, **compute_item(ctx, _version_base(a, s), s, "NEUE_VERSION"),
+                         "base_article_id": a.id})
     db.execute(delete(PriceUpdateItem).where(PriceUpdateItem.update_id == upd.id))
     if rows:
         db.execute(insert(PriceUpdateItem), rows)
-    upd.summary = summarize(rows, len(result.new_only))
+    upd.summary = summarize(rows, len(result.new_only) - sum(len(v) for v in versions.values()))
     return upd.summary
+
+
+def _match_versions(base: dict, source: dict, ignore: set, basis: str):
+    """Artikel mit Herstellerartikelnummer: gleiche Nummer + gleiche Herstellerartikelnummer gehören zusammen.
+    Rückgabe: (Paare alt -> (neu, Methode), Zeilenauswahl bei Dubletten mit anderem Preis, benutzte Herstellerzeilen)."""
+    by_key = defaultdict(list)
+    for s in source.values():
+        if s.extra_number:
+            by_key[_dup_key(s.manufacturer_id, s.article_number_normalized, ignore, s.extra_number)].append(s)
+    pairs, cands, used = {}, {}, set()
+    for b in base.values():
+        hits = by_key.get(_dup_key(b.manufacturer_id, b.article_number_normalized, ignore, b.extra_number)) \
+            if b.extra_number else None
+        if not hits:
+            continue
+        hits = sorted(hits, key=lambda a: (a.source_row, a.id))
+        used |= {h.id for h in hits}
+        if len(hits) == 1 or _same_price(hits, basis):
+            pairs[b.id] = (hits[0].id, "HST_NR")
+        else:
+            cands[b.id] = [_dup_candidate(a, basis) for a in hits]
+    return pairs, cands, used
+
+
+def _new_versions(db: Session, base: dict, source: dict, new_only: list, ignore: set) -> dict[int, list[Article]]:
+    """Nur beim Hersteller: gleiche Nummer wie ein Artikel unserer Liste, aber andere Herstellerartikelnummer
+    (Hersteller mit Herstellerartikelnummer). Wird als eigene Position aufgenommen, hinter der letzten Zeile
+    des Artikels. Gleiche Version mehrfach: erste Zeile."""
+    flagged = set(db.scalars(select(Manufacturer.id).where(Manufacturer.has_extra_number.is_(True))))
+    last_row = {}
+    for b in sorted(base.values(), key=lambda a: (a.source_row, a.id)):
+        if b.manufacturer_id in flagged:
+            key = _number_key(b.manufacturer_id, b.article_number_normalized, ignore)
+            if key is not None:
+                last_row[key] = b
+    out, seen = defaultdict(list), set()
+    for s in sorted((source[i] for i in new_only), key=lambda a: (a.source_row, a.id)):
+        key = _number_key(s.manufacturer_id, s.article_number_normalized, ignore)
+        version = (key, _extra_key(s.extra_number))
+        if s.extra_number and key in last_row and version not in seen:
+            seen.add(version)
+            out[last_row[key].id].append(s)
+    return out
 
 
 def summarize(rows: list, ignored: int) -> dict:
@@ -760,7 +851,7 @@ def set_article_rule(db: Session, upd: PriceUpdate, items: list[PriceUpdateItem]
     for item in items:
         if item.source_article_id is None or item.status == "NICHT_EINDEUTIG":
             continue  # ohne Herstellerpreis nichts neu zu rechnen; Ausnahme gilt ab dem nächsten Abgleich
-        base = db.get(Article, item.base_article_id)
+        base = item_base(db, item)
         source = db.get(Article, item.source_article_id)
         row = compute_item(ctx, base, source, item.match_method)
         for k, v in row.items():
