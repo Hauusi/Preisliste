@@ -21,6 +21,7 @@ from backend.calculations.engine import PriceInput, RuleDefinition, calculate
 from backend.calculations.verify import recalc
 from backend.comparison.service import match_articles, percent_change
 from backend.excel.importer import normalize_article_number
+from backend.matching.cascade import strip_zeros
 from backend.models.entities import (
     Article,
     ArticlePrice,
@@ -64,6 +65,7 @@ REASON_LABELS = {
     "EK_UNPLAUSIBEL": "EK unplausibel (mehr als 5 × bzw. unter 1/5 des alten EK) – alter Preis bleibt",
     "NICHT_GEGENGEPRUEFT": "Kalkulation nicht automatisch nachrechenbar",
     "UNKLAR": "Zuordnung unklar",
+    "DOPPELT": "Artikelnummer doppelt mit unterschiedlichem Preis",
     "FEHLT": "fehlt in der Herstellerliste",
     "FEHLER": "Berechnung nicht möglich",
 }
@@ -145,6 +147,8 @@ class _Ctx:
             ImportMessage.price_list_id == upd.source_price_list_id, ImportMessage.code == "ENTFALLEN")).all())
         self.discontinued = {a_id: rows[r] for a_id, r in db.execute(select(Article.id, Article.source_row).where(
             Article.price_list_id == upd.source_price_list_id, Article.source_row.in_(list(rows)))).all()} if rows else {}
+        # Mehrfach vorhandene Nummern in unserer Liste: erste Zeile -> alle Zeilen (nur die erste wird abgeglichen)
+        self.base_dups = base_duplicates(db, upd.base_price_list_id) if upd.base_price_list_id else {}
         self._kalk_rules: dict = {}
         self.exceptions = []
         for ex in upd.exceptions or []:
@@ -221,6 +225,10 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
 
     if not base.article_number:
         keep_old("FEHLER", "FEHLER", f"Artikel ohne Artikelnummer (Zeile {base.source_row})")
+    elif candidates and candidates[0].get("dublette"):
+        rows = ", ".join(str(c["row"]) for c in candidates)
+        keep_old("NICHT_EINDEUTIG", "DOPPELT", f"Steht {len(candidates)}× in der Herstellerliste mit unterschiedlichem "
+                 f"Preis (Zeilen {rows}) – bitte die richtige Zeile wählen")
     elif candidates:
         keep_old("NICHT_EINDEUTIG", "UNKLAR", "Möglicher Treffer in der Herstellerliste, bitte auswählen")
     elif source is None and ctx.upd.scope == "TEIL":
@@ -230,12 +238,43 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
     else:
         row["source_article_id"] = source.id
         _compute_prices(ctx, base, source, row, reasons, notes, keep_old, ek_old, vk_old, currency)
+    group = ctx.base_dups.get(base.id)
+    if group and _base_duplicate_note(group, reasons, notes) and row["status"] == "OK":
+        row["status"] = "PRUEFEN"
     # Auch bei „alter Preis bleibt“ und „VK von Hand“ den tatsächlichen Faktor zeigen
     row["factor"] = vk_factor(row.get("final_ek"), row.get("final_vk"))
     row["reasons"] = sorted(set(reasons)) or None
     row["note"] = "; ".join(notes) or None
-    row["needs_review"] = row["status"] not in ("OK", "UNVERAENDERT")
+    row["needs_review"] = row["status"] not in ("OK", "UNVERAENDERT") or "DOPPELT" in reasons
     return row
+
+
+def _dup_values(a: Article) -> tuple:
+    ek, vk = _price(a, "EK"), _price(a, "LISTE")
+    return ((ek.amount, ek.currency) if ek else None, (vk.amount, vk.currency) if vk else None, a.calc_factor)
+
+
+def _base_duplicate_note(group: list[Article], reasons: list, notes: list) -> bool:
+    """Gleiche Nummer mehrfach in unserer Liste: es zählt die erste Zeile. Gleicher EK, VK und Kalk = einmal, ohne
+    Prüfung; sonst Prüfung von Hand. Rückgabe: True, wenn geprüft werden muss."""
+    lines = ", ".join(str(a.source_row) for a in group)
+    if len({_dup_values(a) for a in group}) == 1:
+        notes.append(f"Steht {len(group)}× in unserer Liste (Zeilen {lines}) mit gleichem Preis – zählt einmal")
+        return False
+
+    def describe(a: Article) -> str:
+        ek, vk = _price(a, "EK"), _price(a, "LISTE")
+        parts = [f"Zeile {a.source_row}: EK {de(ek.amount) if ek else '–'}", f"VK {de(vk.amount) if vk else '–'}"]
+        if a.calc_factor is not None:
+            parts.append(f"Kalk {de(a.calc_factor, 0)}")
+        return " ".join(parts)
+
+    what = "EK" if len({_dup_values(a)[0] for a in group}) > 1 else "VK/Kalk"
+    reasons.append("DOPPELT")
+    notes.append(f"Steht {len(group)}× in unserer Liste mit unterschiedlichem {what} ("
+                 + "; ".join(describe(a) for a in group)
+                 + f") – Zeile {group[0].source_row} gilt, die anderen entfallen")
+    return True
 
 
 def _compute_prices(ctx, base, source, row, reasons, notes, keep_old, ek_old, vk_old, currency):
@@ -349,20 +388,60 @@ def _compute_prices(ctx, base, source, row, reasons, notes, keep_old, ek_old, vk
     row["status"] = "PRUEFEN" if reasons else "OK"
 
 
-def _drop_identical_duplicates(source: dict, basis: str) -> dict:
-    """Doppelte Zeilen der Herstellerliste mit identischem Preis zählen einmal (kommt in echten Listen oft vor).
-    Doppelte Nummern mit unterschiedlichem Preis bleiben doppelt und werden als Fehler gemeldet."""
+def _ignore_zeros(db: Session) -> set:
+    return set(db.scalars(select(Manufacturer.id).where(Manufacturer.ignore_leading_zeros.is_(True))))
+
+
+def _dup_key(manufacturer_id, normalized: str | None, ignore: set):
+    """Gleiche Nummer wie im Abgleich: normalisiert, bei „führende Nullen ignorieren“ ohne führende Nullen."""
+    if not normalized:
+        return None
+    return manufacturer_id, strip_zeros(normalized) if manufacturer_id in ignore else normalized
+
+
+def base_duplicates(db: Session, list_id: int) -> dict[int, list[Article]]:
+    """Mehrfach vorhandene Nummern in einer Liste: erste Zeile (Artikel-ID) -> alle Zeilen der Nummer, nach Zeile."""
+    ignore = _ignore_zeros(db)
+    groups = defaultdict(list)
+    for r in db.execute(select(Article.id, Article.manufacturer_id, Article.article_number_normalized,
+                               Article.source_row).where(Article.price_list_id == list_id)):
+        key = _dup_key(r.manufacturer_id, r.article_number_normalized, ignore)
+        if key is not None:
+            groups[key].append(r)
+    multi = [sorted(g, key=lambda r: (r.source_row, r.id)) for g in groups.values() if len(g) > 1]
+    if not multi:
+        return {}
+    arts = {a.id: a for a in db.scalars(select(Article).where(Article.id.in_([r.id for g in multi for r in g]))
+                                        .options(selectinload(Article.prices)))}
+    return {g[0].id: [arts[r.id] for r in g] for g in multi}
+
+
+def _same_price(arts: list[Article], basis: str) -> bool:
+    prices = [_price(a, basis) for a in arts]
+    return None not in prices and len({(p.amount, p.currency) for p in prices}) == 1
+
+
+def _drop_identical_duplicates(source: dict, basis: str, ignore: set = frozenset()) -> dict:
+    """Doppelte Zeilen der Herstellerliste mit gleichem Preis (EK bzw. UVP) zählen einmal (kommt in echten Listen
+    oft vor). Doppelte Nummern mit unterschiedlichem Preis bleiben doppelt: die Zeile wird im Abgleich von Hand
+    gewählt."""
     groups = defaultdict(list)
     for a in source.values():
-        if a.article_number_normalized:
-            groups[(a.manufacturer_id, a.article_number_normalized)].append(a)
+        key = _dup_key(a.manufacturer_id, a.article_number_normalized, ignore)
+        if key is not None:
+            groups[key].append(a)
     drop = set()
     for arts in groups.values():
-        if len(arts) > 1:
-            prices = {(p.amount, p.currency) for a in arts for p in [_price(a, basis)] if p is not None}
-            if len(prices) == 1 and all(_price(a, basis) is not None for a in arts):
-                drop |= {a.id for a in sorted(arts, key=lambda a: a.source_row)[1:]}
+        if len(arts) > 1 and _same_price(arts, basis):
+            drop |= {a.id for a in sorted(arts, key=lambda a: (a.source_row, a.id))[1:]}
     return {k: v for k, v in source.items() if k not in drop}
+
+
+def _dup_candidate(a: Article, basis: str) -> dict:
+    p = _price(a, basis)
+    return {"new_id": a.id, "number": a.article_number, "description": a.description, "score": "100",
+            "dublette": True, "row": a.source_row, "price": str(p.amount) if p else None,
+            "currency": p.currency if p else None}
 
 
 def run_update(db: Session, upd: PriceUpdate) -> dict:
@@ -373,7 +452,10 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
         return {a.id: a for a in db.scalars(stmt)}
 
     base, source = load(upd.base_price_list_id), load(upd.source_price_list_id)
-    source = _drop_identical_duplicates(source, ctx.basis)
+    source = _drop_identical_duplicates(source, ctx.basis, _ignore_zeros(db))
+    # Gleiche Nummer mehrfach in unserer Liste: nur die erste Zeile wird abgeglichen und steht in der neuen Liste
+    later_rows = {a.id for group in ctx.base_dups.values() for a in group[1:]}
+    base = {k: v for k, v in base.items() if k not in later_rows}
     mids = {a.manufacturer_id for a in base.values()}
     mid = upd.base_list.manufacturer_id or (mids.pop() if len(mids) == 1 else None)
     mfr = db.get(Manufacturer, mid) if mid else None
@@ -383,13 +465,28 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
     for new_id, cands in result.unclear.items():
         reason = result.unclear_reason.get(new_id, "")
         if reason.startswith("Nummer mehrfach"):
-            continue  # Dubletten können nicht per Klick aufgelöst werden -> unten als FEHLER
+            continue  # Dubletten: siehe unten
         for c in cands:
             n = source[new_id]
             cand_for_old[c.old_id].append({"new_id": n.id, "number": n.article_number,
                                            "description": n.description, "score": str(c.score)})
-    duplicate_old = {c.old_id for nid, cs in result.unclear.items()
-                     if result.unclear_reason.get(nid, "").startswith("Nummer mehrfach") for c in cs}
+    # Nummer mehrfach in der Herstellerliste: gleicher Preis = erste Zeile, sonst Zeile von Hand wählen.
+    # Mehrfach auch bei uns (nur über Kürzel/Nullen gleich): Fehler, bitte in der Excel-Datei bereinigen.
+    dup_groups = defaultdict(list)
+    for nid, cs in result.unclear.items():
+        reason = result.unclear_reason.get(nid, "")
+        if reason.startswith("Nummer mehrfach"):
+            dup_groups[tuple(sorted(c.old_id for c in cs))].append((nid, reason.rsplit("Stufe ", 1)[-1]))
+    duplicate_old = set()
+    for olds, news in dup_groups.items():
+        if len(olds) > 1:
+            duplicate_old |= set(olds)
+            continue
+        arts = sorted((source[nid] for nid, _ in news), key=lambda a: (a.source_row, a.id))
+        if _same_price(arts, ctx.basis):
+            pairs[olds[0]] = (arts[0].id, news[0][1])
+        else:
+            cand_for_old[olds[0]] = [_dup_candidate(a, ctx.basis) for a in arts]
 
     rows = []
     for a in sorted(base.values(), key=lambda a: a.source_row):
@@ -456,11 +553,13 @@ def choose_candidate(db: Session, upd: PriceUpdate, item: PriceUpdateItem, new_i
             PriceUpdateItem.id != item.id)):
         raise ValueError("Dieser Herstellerartikel ist bereits einem anderen Artikel zugeordnet")
     base = db.get(Article, item.base_article_id)
-    for cid in ids:
-        _decide(db, base, db.get(Article, cid), "MATCH" if cid == new_id else "NO_MATCH", user_id)
+    dup = any(c.get("dublette") for c in item.candidates)
+    if not dup:  # Dubletten haben dieselbe Nummer: keine Zuordnungsentscheidung für künftige Abgleiche speichern
+        for cid in ids:
+            _decide(db, base, db.get(Article, cid), "MATCH" if cid == new_id else "NO_MATCH", user_id)
     ctx = _Ctx(db, upd)
     source = db.get(Article, new_id) if new_id else None
-    row = compute_item(ctx, base, source, "BESTAETIGT" if source else None)
+    row = compute_item(ctx, base, source, ("ZEILE_GEWAEHLT" if dup else "BESTAETIGT") if source else None)
     for k, v in row.items():
         setattr(item, k, v)
     item.reviewed_by = item.reviewed_at = None
@@ -569,6 +668,7 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
     # Artikel, die nach dem Start des Abgleichs über „Neue Artikel“ in unsere Liste kamen, gehen nicht verloren:
     # sie werden mit ihren Preisen unverändert übernommen.
     covered = {item.base_article_id for item in items}
+    covered |= {a.id for group in base_duplicates(db, base.id).values() for a in group[1:]}  # doppelte Zeilen
     later = db.scalars(select(Article).where(Article.price_list_id == base.id, Article.id.not_in(covered))
                        .options(selectinload(Article.prices)).order_by(Article.source_row, Article.id)).all()
     for old in later:
