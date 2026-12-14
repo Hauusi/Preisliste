@@ -20,6 +20,7 @@
   <a class="stat {{ lvl }}" href="/listen/{{ pl.id }}/meldungen?level={{ lvl }}"><span>{{ pl.summary.messages[lvl] }}</span>{{ label }}</a>
   {% else %}<div class="stat OK"><span>{{ icon("check", 22) }}</span>keine Auffälligkeiten</div>{% endfor %}
 </div>
+{% if pl.summary.entfernt and pl.summary.aus_abgleich %}<p class="hint">{{ pl.summary.entfernt }} Artikel {{ "wurde" if pl.summary.entfernt == 1 else "wurden" }} beim Jahresabgleich aus der Liste entfernt – <a href="/aktualisierungen/{{ pl.summary.aus_abgleich }}?status=entfernt">ansehen</a>.</p>{% endif %}
 {% if pl.summary.manufacturers_unknown %}<p class="msg FEHLER">Unbekannte Hersteller (nicht angelegt, Zeilen als Fehler markiert): {{ pl.summary.manufacturers_unknown | join(", ") }}</p>{% endif %}
 {% endif %}
 

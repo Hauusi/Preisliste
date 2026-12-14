@@ -118,13 +118,53 @@
     input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
   });
 })();
-// Jahresabgleich: Sobald ein Artikel angehakt wird, den Bereich „anders kalkulieren“ aufklappen
+// Jahresabgleich: Auswahl zählen, alle auf der Seite anhaken, Umschalt+Klick wählt einen Bereich
 (function () {
-  var box = document.querySelector("[data-open-on-select]");
-  if (!box) { return; }
-  document.querySelectorAll("input[form=ausnahme-form][type=checkbox]").forEach(function (cb) {
-    cb.addEventListener("change", function () { if (cb.checked) { box.open = true; } });
+  var bar = document.querySelector("[data-select-bar]");
+  if (!bar) { return; }
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("input[form=" + bar.id + "][name=item]"));
+  var page = document.querySelector("[data-select-page]");
+  var filter = bar.querySelector("[data-select-filter]");
+  var count = bar.querySelector("[data-select-count]");
+  var hint = bar.querySelector("[data-select-hint]");
+  var last = null;
+
+  function update() {
+    var n = boxes.filter(function (b) { return b.checked; }).length;
+    var whole = filter && filter.checked;
+    var any = whole || n > 0;
+    count.textContent = whole ? "Alle " + bar.getAttribute("data-total") + " ausgewählt" : n ? n + " ausgewählt" : "Auswahl";
+    if (hint) { hint.hidden = any; }
+    bar.classList.toggle("active", any);
+    bar.querySelectorAll("button[name=action]").forEach(function (b) { b.disabled = !any; });
+    if (page) { page.checked = n > 0 && n === boxes.length; page.indeterminate = n > 0 && n < boxes.length; }
+  }
+  boxes.forEach(function (b, idx) {
+    b.addEventListener("click", function (e) {
+      if (e.shiftKey && last !== null) {
+        var from = Math.min(last, idx), to = Math.max(last, idx);
+        for (var i = from; i <= to; i++) { boxes[i].checked = b.checked; }
+      }
+      last = idx;
+      if (!b.checked && filter) { filter.checked = false; }
+      update();
+    });
   });
+  if (page) {
+    page.hidden = boxes.length === 0;
+    page.addEventListener("change", function () {
+      boxes.forEach(function (b) { b.checked = page.checked; });
+      if (!page.checked && filter) { filter.checked = false; }
+      update();
+    });
+  }
+  if (filter) {
+    filter.addEventListener("change", function () {
+      if (filter.checked) { boxes.forEach(function (b) { b.checked = true; }); }
+      update();
+    });
+  }
+  update();
 })();
 // Dialoge: Knopf mit data-open-dialog="id" öffnet, data-close-dialog oder Klick daneben schließt
 (function () {

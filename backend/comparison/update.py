@@ -597,16 +597,18 @@ def _new_versions(db: Session, base: dict, source: dict, new_only: list, ignore:
 
 def summarize(rows: list, ignored: int) -> dict:
     counts = defaultdict(int)
-    open_ = 0
+    open_ = removed = 0
     for r in rows:
         status = r["status"] if isinstance(r, dict) else r.status
         counts[status] += 1
+        if (r.get("removed_at") if isinstance(r, dict) else r.removed_at):
+            removed += 1
         needs = r["needs_review"] if isinstance(r, dict) else r.needs_review
         reviewed = r.get("reviewed_at") if isinstance(r, dict) else r.reviewed_at
         if needs and not reviewed:
             open_ += 1
     return {"artikel": len(rows), **{s: counts.get(s, 0) for s in STATUSES}, "offen": open_,
-            "ignoriert_nur_beim_hersteller": ignored}
+            "entfernt": removed, "ignoriert_nur_beim_hersteller": ignored}
 
 
 def refresh_summary(db: Session, upd: PriceUpdate) -> None:
@@ -630,6 +632,45 @@ def accept(db: Session, item: PriceUpdateItem, user_id: int, manual_vk: Decimal 
         item.final_vk, item.decision = vk, "MANUELL"
         item.factor = vk_factor(ek, vk)
     item.reviewed_by, item.reviewed_at = user_id, utcnow()
+
+
+def undo_review(item: PriceUpdateItem) -> None:
+    """Prüfung zurücknehmen; eine entfernte Position kommt wieder in die neue Preisliste."""
+    if item.removed_at:
+        item.removed_by = item.removed_at = None
+    item.reviewed_by = item.reviewed_at = None
+    if item.decision == "MANUELL":
+        item.final_vk = item.calculated_amount if item.calculated_amount is not None else item.vk_old
+        item.decision = "NEU" if item.calculated_amount is not None else "ALT"
+
+
+def remove_items(items: list[PriceUpdateItem], user_id: int) -> list[PriceUpdateItem]:
+    """Positionen aus unserer Liste entfernen: kommen nicht in die neue Preisliste, gelten als geprüft.
+    Bleiben im Abgleich gespeichert (Reiter „Entfernt“, Blatt „Entfernt“ in der Excel-Liste)."""
+    done = []
+    for item in items:
+        if item.removed_at:
+            continue
+        now = utcnow()
+        item.removed_by, item.removed_at = user_id, now
+        item.reviewed_by, item.reviewed_at = user_id, now
+        done.append(item)
+    return done
+
+
+def accept_selected(db: Session, items: list[PriceUpdateItem], user_id: int) -> tuple[list[PriceUpdateItem], int]:
+    """Ausgewählte offene Positionen bestätigen (angezeigter Vorschlag bzw. alter Preis).
+    Unklare Zuordnungen werden übersprungen: dort muss erst ein Treffer gewählt werden."""
+    done, skipped = [], 0
+    for item in items:
+        if not item.needs_review or item.reviewed_at or item.removed_at:
+            continue
+        if item.status == "NICHT_EINDEUTIG":
+            skipped += 1
+            continue
+        accept(db, item, user_id)
+        done.append(item)
+    return done, skipped
 
 
 def choose_candidate(db: Session, upd: PriceUpdate, item: PriceUpdateItem, new_id: int | None, user_id: int) -> None:
@@ -743,7 +784,13 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
     db.flush()
     items = db.scalars(select(PriceUpdateItem).where(PriceUpdateItem.update_id == upd.id)
                        .order_by(PriceUpdateItem.id)).all()
+    removed = []
     for item in items:
+        if item.removed_at:  # aus unserer Liste entfernt: nicht übernehmen, nur vermerken
+            removed.append({"nr": item.article_number, "hst_nr": item.extra_number, "bezeichnung": item.description,
+                            "ek": str(item.old_amount) if item.old_amount is not None else None,
+                            "vk": str(item.vk_old) if item.vk_old is not None else None})
+            continue
         old = db.get(Article, item.base_article_id)
         art = Article(price_list_id=pl.id, source_row=old.source_row, article_number=old.article_number,
                       article_number_normalized=old.article_number_normalized, manufacturer_id=old.manufacturer_id,
@@ -774,7 +821,8 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
             db.add(ArticlePrice(article_id=art.id, price_type=p.price_type, amount=p.amount, currency=p.currency,
                                 min_quantity=p.min_quantity, discount_percent=p.discount_percent,
                                 transport_cost=p.transport_cost, valid_from=p.valid_from))
-    pl.summary = {**pl.summary, "articles": len(items) + len(later), "nachtraeglich_aufgenommen": len(later)}
+    pl.summary = {**pl.summary, "articles": len(items) - len(removed) + len(later),
+                  "nachtraeglich_aufgenommen": len(later), "entfernt": len(removed), "entfernte_artikel": removed}
     upd.adopted_list_id = pl.id
     db.flush()
     return pl
@@ -849,7 +897,7 @@ def set_article_rule(db: Session, upd: PriceUpdate, items: list[PriceUpdateItem]
         ex for mid in sorted(mids) for ex in snapshot_exceptions(db, mid) if ex["typ"] == "ARTIKEL"]
     ctx = _Ctx(db, upd)
     for item in items:
-        if item.source_article_id is None or item.status == "NICHT_EINDEUTIG":
+        if item.source_article_id is None or item.status == "NICHT_EINDEUTIG" or item.removed_at:
             continue  # ohne Herstellerpreis nichts neu zu rechnen; Ausnahme gilt ab dem nächsten Abgleich
         base = item_base(db, item)
         source = db.get(Article, item.source_article_id)
