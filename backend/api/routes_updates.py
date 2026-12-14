@@ -15,8 +15,9 @@ from backend.api.deps import check_csrf, client_ip, current_user
 from backend.api.render import render
 from backend.api.routes_lists import page_info
 from backend.comparison.update import (
-    REASON_LABELS, SCOPES, STATUS_LABELS, STATUSES, accept, adopt_as_current, bulk_accept, choose_candidate,
-    decide_ai_hint, manufacturer_settings, refresh_summary, rule_for_factor, run_update, set_article_rule, snapshot_exceptions,
+    REASON_LABELS, SCOPES, STATUS_LABELS, STATUSES, accept, accept_selected, adopt_as_current, bulk_accept,
+    choose_candidate, decide_ai_hint, manufacturer_settings, refresh_summary, remove_items, rule_for_factor, run_update,
+    set_article_rule, snapshot_exceptions, undo_review,
 )
 from backend.config import Settings, get_settings
 from backend.database.engine import get_db
@@ -105,32 +106,41 @@ def _get(db: Session, upd_id: int, user: User) -> PriceUpdate:
     return get_visible(db, PriceUpdate, upd_id, user)
 
 
-FILTERS = ("offen", "alle") + STATUSES
+FILTERS = ("offen", "alle", "entfernt") + STATUSES
+UNDO_MAX = 500  # so viele entfernte Positionen lassen sich direkt aus der Meldung wiederherstellen
 
 
-@router.get("/aktualisierungen/{upd_id}")
-def update_detail(request: Request, upd_id: int, status: str | None = None, grund: str | None = None,
-                  fertig: int = 0,
-                  q: str | None = None, page: int = 1, meldung: str | None = None,
-                  db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
-                  user: User = Depends(current_user)):
-    upd = _get(db, upd_id, user)
-    if status is None and not q and not grund and (upd.summary or {}).get("offen"):
-        status = "offen"  # zuerst nur das, was geprüft werden muss
+def _filtered(db: Session, upd_id: int, status: str | None, grund: str | None, q: str | None):
+    """Positionen eines Abgleichs nach Reiter, Prüfgrund und Suche (Prüfseite und „alle im Filter“)."""
     stmt = select(PriceUpdateItem).where(PriceUpdateItem.update_id == upd_id)
     if status == "offen":
         stmt = stmt.where(PriceUpdateItem.needs_review.is_(True), PriceUpdateItem.reviewed_at.is_(None))
+    elif status == "entfernt":
+        stmt = stmt.where(PriceUpdateItem.removed_at.is_not(None))
     elif status in STATUSES:
         stmt = stmt.where(PriceUpdateItem.status == status)
     if grund in REASON_LABELS:
         stmt = stmt.where(func.json_extract(PriceUpdateItem.reasons, "$").like(f'%"{grund}"%'))
     if q:
-        q = q.strip()[:100]
         stmt = stmt.where(or_(PriceUpdateItem.article_number.ilike(f"%{q}%"),
                               PriceUpdateItem.description.ilike(f"%{q}%"),
                               PriceUpdateItem.extra_number.ilike(f"%{q}%"),
                               *search_conditions(db, q, PriceUpdateItem.article_number,
                                                  PriceUpdateItem.manufacturer_id)))
+    return stmt
+
+
+@router.get("/aktualisierungen/{upd_id}")
+def update_detail(request: Request, upd_id: int, status: str | None = None, grund: str | None = None,
+                  fertig: int = 0,
+                  q: str | None = None, page: int = 1, meldung: str | None = None, rueck: str = "",
+                  db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
+                  user: User = Depends(current_user)):
+    upd = _get(db, upd_id, user)
+    if status is None and not q and not grund and (upd.summary or {}).get("offen"):
+        status = "offen"  # zuerst nur das, was geprüft werden muss
+    q = (q or "").strip()[:100]
+    stmt = _filtered(db, upd_id, status, grund, q)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     info = page_info(total, page, settings.page_size)
     rows = db.scalars(stmt.order_by(PriceUpdateItem.id).offset(info["offset"]).limit(settings.page_size)).all()
@@ -143,6 +153,7 @@ def update_detail(request: Request, upd_id: int, status: str | None = None, grun
         "grund": grund if grund in REASON_LABELS else "", "q": q or "", "meldung": meldung,
         "statuses": STATUSES, "labels": STATUS_LABELS, "reasons": REASON_LABELS, "codes": code_map(db),
         "step": 4, "reviewers": reviewers, "fertig": bool(fertig and upd.adopted_list_id),
+        "undo_ids": [v for v in rueck.split(",") if v.isdigit()][:UNDO_MAX],
         "bulk_open": db.scalar(select(func.count(PriceUpdateItem.id)).where(  # was „Alle bestätigen“ erfasst
             PriceUpdateItem.update_id == upd_id, PriceUpdateItem.needs_review.is_(True),
             PriceUpdateItem.reviewed_at.is_(None), PriceUpdateItem.status.not_in(("NICHT_EINDEUTIG", "FEHLER")))),
@@ -155,10 +166,12 @@ def update_detail(request: Request, upd_id: int, status: str | None = None, grun
     })
 
 
-def _back(upd_id: int, form, msg: str | None = None) -> RedirectResponse:
+def _back(upd_id: int, form, msg: str | None = None, undo: list[int] | None = None) -> RedirectResponse:
     params = {k: str(form.get(k)) for k in ("status", "grund", "q", "page") if form.get(k)}
     if msg:
         params["meldung"] = msg
+    if undo and len(undo) <= UNDO_MAX:
+        params["rueck"] = ",".join(map(str, undo))
     return RedirectResponse(f"/aktualisierungen/{upd_id}?{urlencode(params)}", status_code=303)
 
 
@@ -174,7 +187,13 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
     before = {"status": item.status, "ek": str(item.final_ek), "vk": str(item.final_vk),
               "entscheidung": item.decision}
     try:
-        if action == "bestaetigen":
+        if upd.adopted_list_id and action in ("entfernen", "zuruecknehmen"):
+            raise ValueError("Abgleich ist abgeschlossen – Änderungen nur in einem neuen Abgleich")
+        if item.removed_at and action != "zuruecknehmen":
+            raise ValueError("Position ist entfernt – erst zurücknehmen")
+        if action == "entfernen":
+            remove_items([item], user.id)
+        elif action == "bestaetigen":
             if item.status == "NICHT_EINDEUTIG":
                 raise ValueError("Zuordnung zuerst auswählen (Kandidat oder „kein Treffer“)")
             raw = str(form.get("manual_vk") or "").strip()
@@ -195,10 +214,7 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
         elif action in ("ki_uebernehmen", "ki_ablehnen"):
             decide_ai_hint(db, upd, item, action == "ki_uebernehmen", user.id)
         elif action == "zuruecknehmen":
-            item.reviewed_by = item.reviewed_at = None
-            if item.decision == "MANUELL":
-                item.final_vk = item.calculated_amount if item.calculated_amount is not None else item.vk_old
-                item.decision = "NEU" if item.calculated_amount is not None else "ALT"
+            undo_review(item)
         else:
             raise ValueError("Unbekannte Aktion")
     except ValueError as e:
@@ -210,6 +226,8 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
           {"abgleich": upd.id, "artikel": item.article_number, "vorher": before,
            "nachher": {"status": item.status, "ek": str(item.final_ek), "vk": str(item.final_vk),
                        "entscheidung": item.decision}}, client_ip(request))
+    if action == "entfernen":
+        return _back(upd_id, form, f"{item.article_number} aus unserer Liste entfernt", [item.id])
     return _back(upd_id, form)
 
 
@@ -279,12 +297,29 @@ async def article_exceptions(request: Request, upd_id: int, db: Session = Depend
     """Ausgewählte Artikel anders kalkulieren (Faktor oder Regel) bzw. zurück auf die Standardregel."""
     upd = _get(db, upd_id, user)
     form = await request.form()
-    ids = [int(v) for v in form.getlist("item") if str(v).isdigit()]
-    items = [i for i in db.scalars(select(PriceUpdateItem).where(PriceUpdateItem.update_id == upd.id,
-                                                                PriceUpdateItem.id.in_(ids)))] if ids else []
+    items = _selected(db, upd, form)
     if not items:
-        return _back(upd_id, form, "Keine Artikel ausgewählt (Häkchen in der ersten Spalte)")
-    action = str(form.get("action") or "")
+        return _back(upd_id, form, NOTHING_SELECTED)
+    return _set_rule(request, db, user, upd, items, form, str(form.get("action") or ""))
+
+
+NOTHING_SELECTED = "Keine Artikel ausgewählt (Häkchen in der ersten Spalte)"
+
+
+def _selected(db: Session, upd: PriceUpdate, form) -> list[PriceUpdateItem]:
+    """Angehakte Positionen – oder alle im aktuellen Filter („alle … im Filter auswählen“)."""
+    if form.get("alle_im_filter") == "1":
+        q = str(form.get("q") or "").strip()[:100]
+        stmt = _filtered(db, upd.id, str(form.get("status") or "") or None, str(form.get("grund") or ""), q)
+    else:
+        ids = [int(v) for v in form.getlist("item") if str(v).isdigit()]
+        if not ids:
+            return []
+        stmt = select(PriceUpdateItem).where(PriceUpdateItem.update_id == upd.id, PriceUpdateItem.id.in_(ids))
+    return list(db.scalars(stmt.order_by(PriceUpdateItem.id)))
+
+
+def _set_rule(request, db, user, upd, items, form, action):
     rule = None
     try:
         if action == "setzen":
@@ -310,15 +345,54 @@ async def article_exceptions(request: Request, upd_id: int, db: Session = Depend
             raise ValueError("Unbekannte Aktion")
     except ValueError as e:
         db.rollback()
-        return _back(upd_id, form, str(e))
+        return _back(upd.id, form, str(e))
     changed = set_article_rule(db, upd, items, rule)
     db.flush()
     refresh_summary(db, upd)
     audit(db, user, "artikel_ausnahme_" + action, "price_update", upd.id,
           {"artikel": changed, "regel": rule.id if rule else None}, client_ip(request))
     what = f"Regel „{rule.name}“" if rule else "Standardregel"
-    return _back(upd_id, form, f"{len(changed)} Artikel: ab jetzt {what} (gilt auch in künftigen Abgleichen). "
+    return _back(upd.id, form, f"{len(changed)} Artikel: ab jetzt {what} (gilt auch in künftigen Abgleichen). "
                                "Neu berechnete Positionen bitte prüfen.")
+
+
+@router.post("/aktualisierungen/{upd_id}/auswahl", dependencies=[Depends(check_csrf)])
+async def selection(request: Request, upd_id: int, db: Session = Depends(get_db),
+                    user: User = Depends(current_user)):
+    """Ausgewählte Positionen gemeinsam bearbeiten: bestätigen, aus unserer Liste entfernen, zurücknehmen,
+    anders kalkulieren."""
+    upd = _get(db, upd_id, user)
+    form = await request.form()
+    action = str(form.get("action") or "")
+    items = _selected(db, upd, form)
+    if not items:
+        return _back(upd_id, form, NOTHING_SELECTED)
+    if action in ("setzen", "standard"):
+        return _set_rule(request, db, user, upd, items, form, "entfernen" if action == "standard" else action)
+    if action not in ("bestaetigen", "entfernen", "zuruecknehmen"):
+        return _back(upd_id, form, "Unbekannte Aktion")
+    if upd.adopted_list_id:
+        return _back(upd_id, form, "Abgleich ist abgeschlossen – Änderungen nur in einem neuen Abgleich")
+    undo = None
+    if action == "bestaetigen":
+        changed, skipped = accept_selected(db, items, user.id)
+        msg = f"{len(changed)} Positionen bestätigt"
+        if skipped:
+            msg += f", {skipped} mit unklarer Zuordnung übersprungen (dort erst den Treffer wählen)"
+    elif action == "entfernen":
+        changed = remove_items(items, user.id)
+        undo = [i.id for i in changed]
+        msg = f"{len(changed)} Artikel aus unserer Liste entfernt – sie kommen nicht in die neue Preisliste"
+    else:
+        changed = [i for i in items if i.reviewed_at or i.removed_at]
+        for item in changed:
+            undo_review(item)
+        msg = f"{len(changed)} Positionen zurückgenommen"
+    db.flush()
+    refresh_summary(db, upd)
+    audit(db, user, "abgleich_auswahl_" + action, "price_update", upd.id,
+          {"anzahl": len(changed), "artikel": [i.article_number for i in changed][:1000]}, client_ip(request))
+    return _back(upd_id, form, msg, undo)
 
 
 @router.post("/aktualisierungen/{upd_id}/ki", dependencies=[Depends(check_csrf)])

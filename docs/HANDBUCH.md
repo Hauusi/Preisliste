@@ -75,7 +75,7 @@ Grundsätze, die überall gelten:
 1. Hersteller anlegen (einmalig)  →  Name, Kürzel, Faktor
 2. Unsere EK/VK-Liste einspielen (einmalig)  →  wird die „aktuelle Liste“
 3. Neue Herstellerliste einspielen (jedes Jahr)  →  Abgleich startet automatisch
-4. Auffälligkeiten prüfen  →  bestätigen, VK von Hand, anders kalkulieren
+4. Auffälligkeiten prüfen  →  bestätigen, VK von Hand, anders kalkulieren, aus unserer Liste entfernen
 5. Abschließen  →  neue aktuelle Liste + Excel-Download (+ Preisänderungsliste für Kunden)
 ```
 
@@ -110,7 +110,7 @@ Menü **Hersteller** → Name und Kürzel eingeben → „Anlegen“, danach die
 
 - **Spalte „Kalk“ in unserer Liste** (empfohlen): Faktor je Artikel, z. B. 2,7. Leer = Standardregel. Die Kalk
   wird beim Abgleich angewendet (gleiche Rundung wie der Standard) und in die neue Liste übernommen.
-- **Im Jahresabgleich:** Artikel anhaken → „anders kalkulieren“ mit Faktor oder Regel. Gilt dauerhaft.
+- **Im Jahresabgleich:** Artikel anhaken → Auswahlleiste „Anders kalkulieren“ mit Faktor oder Regel. Gilt dauerhaft.
 - **Auf der Herstellerseite:** Ausnahme „Artikelnummer ist …“ oder „Artikelnummer beginnt mit …“ mit eigener Regel.
   Nach dem Speichern zeigt das Tool, auf wie viele vorhandene Artikel sie passt (Tippfehler sofort sichtbar).
 
@@ -222,7 +222,7 @@ weil der alte VK bzw. die Kalk den neuen VK bestimmen kann. Gleiche Nummer bei u
 | in Ordnung | keine Auffälligkeit, nichts zu tun |
 | Preisänderung | mindestens ein Prüfgrund (unten), muss bestätigt werden |
 | Zuordnung unklar | möglicher Treffer bzw. doppelte Nummer in der Herstellerliste mit unterschiedlichem Preis: bitte Kandidat/Zeile oder „kein Treffer“ wählen |
-| fehlt beim Hersteller | nicht in der Herstellerliste, alter EK/VK bleibt |
+| fehlt beim Hersteller | nicht in der Herstellerliste, alter EK/VK bleibt – oder **entfernen** (kommt nicht in die neue Liste) |
 | nicht in Teilliste | bei Teillisten: unverändert, nichts zu tun |
 | Fehler | Berechnung nicht möglich (z. B. kein Preis, Kurs fehlt, Gegenrechnung abweichend), alter Preis bleibt |
 
@@ -252,9 +252,21 @@ weil der alte VK bzw. die Kalk den neuen VK bestimmen kann. Gleiche Nummer bei u
 - **Zuordnung unklar:** Kandidat wählen oder „kein Treffer – alten EK/VK behalten“. Die Entscheidung wird gespeichert
   und in künftigen Abgleichen wiederverwendet. Bei doppelter Nummer in der Herstellerliste wird die **Zeile** gewählt
   („Zeile 4: 11,00 EUR – …“); das gilt nur für diesen Abgleich.
-- **Einzelne Artikel anders kalkulieren** (aufklappbar, öffnet sich beim Anhaken): Artikel anhaken → Faktor
-  (z. B. 2,8) oder Regel → gilt dauerhaft.
-- **Zurücknehmen** macht eine Bestätigung rückgängig.
+- **Mehrere Artikel gemeinsam bearbeiten (Auswahlleiste über der Tabelle):** Artikel links anhaken – Kästchen im
+  Tabellenkopf = alle auf dieser Seite, **Umschalt+Klick** = Bereich, „alle N Einträge dieses Filters“ = auch die
+  Folgeseiten. Die Leiste bleibt beim Scrollen oben. Aktionen:
+  - **Bestätigen:** angezeigten Vorschlag übernehmen (bei „fehlt beim Hersteller“ bleibt der alte Preis). Unklare
+    Zuordnungen werden übersprungen.
+  - **Aus unserer Liste entfernen:** z. B. Artikel, die beim Hersteller nicht mehr vorkommen. Sie kommen **nicht in
+    die neue Preisliste** und nicht in die Kundenliste, gelten als geprüft. Danach erscheint „Rückgängig“. Einzelne
+    fehlende Artikel lassen sich auch direkt in der Zeile mit „entfernen“ herausnehmen.
+  - **Zurücknehmen:** Bestätigung bzw. Entfernen rückgängig machen.
+  - **Anders kalkulieren:** Faktor (z. B. 2,8) oder Regel → gilt dauerhaft für diese Artikelnummern.
+- **Was entfernt wurde, bleibt gespeichert:** Reiter **„Entfernt“** im Abgleich (wer, wann; auch nach dem
+  Abschluss), Blatt **„Entfernt“** in der Excel „Neue Preisliste“, Hinweis mit Link auf der neuen aktuellen Liste,
+  Einträge im Protokoll. Nach dem Abschluss lässt sich nichts mehr entfernen oder zurückholen (dann im nächsten
+  Abgleich bzw. über „Neue Artikel“).
+- **Zurücknehmen** je Zeile macht eine Bestätigung oder ein Entfernen rückgängig.
 - **KI prüfen lassen** (wenn aktiv): schlägt für fehlende/unklare Artikel mögliche umbenannte Herstellerartikel vor.
 
 Jede Zeile zeigt aufklappbar den Rechenweg (EK, Regel, jeder Schritt, Gegenrechnung).
@@ -264,13 +276,13 @@ Jede Zeile zeigt aufklappbar den Rechenweg (EK, Regel, jeder Schritt, Gegenrechn
 Sind alle Positionen geprüft: optional **„gültig ab“** eintragen → **Abschließen**. Das Tool
 
 1. speichert das Ergebnis als **neue aktuelle Liste** („<Name> – Stand TT.MM.JJJJ“). Artikel, die während des
-   Abgleichs über „Neue Artikel“ aufgenommen wurden, werden mit übernommen.
+   Abgleichs über „Neue Artikel“ aufgenommen wurden, werden mit übernommen; entfernte Artikel nicht.
 2. lädt die **neue Preisliste als Excel** herunter.
 
 Danach zusätzlich verfügbar: **Preisänderungen für Kunden** (nur Artikel mit geändertem VK: alt → neu, Änderung %,
 gültig ab). Vor dem Abschluss gibt es den **Entwurf-Export** (deutlich als ENTWURF gekennzeichnet).
 
-**Excel „Neue Preisliste“** (Blätter Zusammenfassung, Neue Preisliste, Zu prüfen): Artikelnummer mit Kürzel,
+**Excel „Neue Preisliste“** (Blätter Zusammenfassung, Neue Preisliste, Zu prüfen, ggf. Entfernt): Artikelnummer mit Kürzel,
 Original-Nr., bei Herstellern mit Herstellerartikelnummer die Spalte **Herstellerartikelnummer** (aus der neuen
 Herstellerliste, sonst wie bisher) und die Nummer **vor der Bezeichnung** („12345 LED Arbeitsscheinwerfer“, nicht
 doppelt, wenn sie dort schon steht), Herstellerpreis mit Währung (in der endgültigen Liste nur bei UVP-Listen oder Fremdwährung, sonst ist er gleich dem

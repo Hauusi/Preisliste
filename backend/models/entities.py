@@ -445,6 +445,9 @@ class PriceUpdateItem(Base):
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Aus unserer Liste entfernt (kommt nicht in die neue Preisliste); bleibt hier zum Nachlesen gespeichert
+    removed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_price_update_items_removed_by"))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime)
     source_currency: Mapped[str | None] = mapped_column(String(3))
     ek_text: Mapped[str | None] = mapped_column(Text)  # Rechenweg EK (Rabatt, Umrechnung)
     rule_label: Mapped[str | None] = mapped_column(String(250))

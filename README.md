@@ -31,7 +31,9 @@ Nach dem Login: Kachel-Startseite des **Sales Assistant**, Modul **Preisliste** 
    - Herstellerliste → der Jahresabgleich startet automatisch, danach direkt das Ergebnis.
 3. **Prüfen**: Es werden zuerst nur die Auffälligkeiten gezeigt (EK-Änderung ab Schwelle, VK unter EK, fehlende
    oder unklare Artikel, Fehler). Jeder VK ist unabhängig nachgerechnet. Einzelne Artikel lassen sich mit eigenem
-   Faktor kalkulieren (gilt dauerhaft), geänderte Nummern per Auswahl oder KI-Vorschlag zuordnen.
+   Faktor kalkulieren (gilt dauerhaft), geänderte Nummern per Auswahl oder KI-Vorschlag zuordnen. Mehrere Artikel
+   lassen sich anhaken und gemeinsam bestätigen, anders kalkulieren oder **aus unserer Liste entfernen** (z. B. beim
+   Hersteller entfallene Artikel; nachlesbar im Reiter „Entfernt“ und im Blatt „Entfernt“ der Excel-Liste).
 4. **Abschließen** (optional mit „gültig ab“): ein Klick übernimmt die neuen EK/VK als aktuelle Liste und lädt die
    fertige Excel-Liste herunter. Zusätzlich: **Preisänderungsliste für Kunden** (nur geänderte VK, alt → neu, gültig ab).
 

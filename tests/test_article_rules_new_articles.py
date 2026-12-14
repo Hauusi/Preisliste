@@ -22,7 +22,7 @@ def test_selected_articles_get_own_factor_and_keep_it(admin_client, user_client,
     _, items = _items()
     assert items["LED2"].final_vk == D("26.00")
     page = c.get(url).text
-    assert 'form="ausnahme-form"' in page
+    assert 'form="auswahl-form"' in page
     assert user_client.get(url).status_code == 404
 
     r = c.post(url + "/ausnahmen", data={"csrf_token": c.csrf, "action": "setzen", "factor": "2,8"})

@@ -240,6 +240,7 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
         ("Prüfschwelle EK-Änderung %", upd.review_threshold), ("Artikel", s.get("artikel", 0)),
     ] + [(UL[k], s.get(k, 0)) for k in UL] + [
         ("Noch ungeprüft", open_),
+        ("Aus unserer Liste entfernt (Blatt „Entfernt“)", s.get("entfernt", 0)),
         ("Nur beim Hersteller (ignoriert)", s.get("ignoriert_nur_beim_hersteller", 0))]:
         info.row([label, value])
 
@@ -265,7 +266,10 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
     header, widths = [c[0] for c in cols], [c[1] for c in cols]
     main = _Sheet(wb, "ENTWURF Neue Preisliste" if draft else "Neue Preisliste", header, widths)
     open_items = _Sheet(wb, "Zu prüfen", header, widths)
+    removed = [i for i in items if i.removed_at]
     for i in items:
+        if i.removed_at:  # aus unserer Liste entfernt: steht nur im Blatt „Entfernt“
+            continue
         hints = "; ".join([REASON_LABELS.get(r, r) for r in i.reasons or []] + ([i.note] if i.note else []))
         # Immer ausweisen, auch bei „alter Preis bleibt“ (dann 0 %). Leer nur ohne Vergleichswert:
         # EK 0,01 im Vorjahr = Preis fehlt (wäre z. B. +471.900 %), kein alter VK.
@@ -291,6 +295,17 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
         main.row(row)
         if i.needs_review and not i.reviewed_at:
             open_items.row([open_items._cell(v.value, v.number_format) if isinstance(v, Cell) else v for v in row])
+    if removed:
+        from backend.models.entities import User
+
+        names = {u.id: u.username for u in db.scalars(select(User))}
+        gone = _Sheet(wb, "Entfernt", ["Artikelnummer", "Original-Nr.", "Herstellerartikelnummer", "Bezeichnung",
+                                       "EK alt", "VK alt", "Status im Abgleich", "Entfernt von", "Entfernt am"],
+                      [18, 16, 16, 40, 12, 12, 24, 16, 18])
+        for i in removed:
+            gone.row([with_code(i.article_number, codes.get(i.manufacturer_id)), i.article_number, i.extra_number,
+                      i.description, gone.money(i.old_amount), gone.money(i.vk_old), UL.get(i.status, i.status),
+                      names.get(i.removed_by, ""), f"{i.removed_at:%d.%m.%Y %H:%M}"])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -316,7 +331,7 @@ def export_customer_changes(db: Session, upd) -> bytes:
     sh = _Sheet(wb, "Preisänderungen", ["Artikelnummer", "Bezeichnung", "Preis bisher", "Preis neu", "Änderung %",
                                          "Gültig ab"], [18, 44, 14, 14, 12, 12])
     for i in items:
-        if i.vk_old is None or i.final_vk is None or i.final_vk == i.vk_old:
+        if i.removed_at or i.vk_old is None or i.final_vk is None or i.final_vk == i.vk_old:
             continue
         change = percent_change(i.vk_old, i.final_vk) if i.vk_old else None
         sh.row([with_code(i.article_number, codes.get(i.manufacturer_id)), i.description, sh.money(i.vk_old),

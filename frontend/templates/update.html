@@ -5,7 +5,7 @@
 {% include "_steps.html" %}
 {% set s = upd.summary or {} %}
 {% set foreign = upd.price_type == "UVP" or (upd.list_currency and upd.list_currency != "EUR") %}
-{% from "_icons.html" import icon %}
+{% from "_icons.html" import icon, trash %}
 <div class="page-head">
   <div>
     <h1>{{ upd.base_list.manufacturer.name if upd.base_list.manufacturer else upd.base_list.name }} <span class="title-sub">Jahresabgleich</span></h1>
@@ -22,7 +22,13 @@
     {% endif %}
   </div>
 </div>
-{% if meldung %}<p class="msg {{ 'UNKLAR' if meldung.startswith(('Bitte', 'Keine', 'Gültig ab:')) else 'OK' }}">{{ meldung }}</p>{% endif %}
+{% set back_fields %}<input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">{% endset %}
+{% if meldung %}<div class="msg {{ 'UNKLAR' if meldung.startswith(('Bitte', 'Keine', 'Gültig ab:', 'Abgleich ist', 'Position ist', 'Unbekannte')) else 'OK' }}">{{ meldung }}
+  {% if undo_ids and not upd.adopted_list_id %}<form method="post" action="/aktualisierungen/{{ upd.id }}/auswahl" class="msg-undo">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields }}
+    {% for id in undo_ids %}<input type="hidden" name="item" value="{{ id }}">{% endfor %}
+    <button type="submit" name="action" value="zuruecknehmen" class="link">{{ icon("undo", 14) }} Rückgängig</button>
+  </form>{% endif %}</div>{% endif %}
 {% include "_kb_hints.html" %}
 
 {% set needs = s.artikel - s.get("OK", 0) - s.get("UNVERAENDERT", 0) %}
@@ -62,6 +68,7 @@
   </form>
   {% endif %}
   {% if needs > 0 %}<div class="bar" role="img" aria-label="{{ needs - s.offen }} von {{ needs }} geprüft"><span class="bar-fill bar-{{ ((needs - s.offen) * 20 // needs) * 5 }}"></span></div>{% endif %}
+  {% if s.entfernt %}<p class="hint m0">{{ s.entfernt }} Artikel {{ ("wurde" if s.entfernt == 1 else "wurden") if upd.adopted_list_id else ("wird" if s.entfernt == 1 else "werden") }} aus unserer Liste entfernt (nicht in der neuen Preisliste) – <a href="?status=entfernt">ansehen</a>.</p>{% endif %}
   {% if s.ignoriert_nur_beim_hersteller %}<p class="hint m0">{{ s.ignoriert_nur_beim_hersteller }} Artikel stehen nur in der Herstellerliste und werden ignoriert (bei uns nicht angelegt).</p>{% endif %}
 </section>
 
@@ -81,6 +88,7 @@
   <a href="?status=alle" class="{{ 'active' if status in ('', 'alle') }}">Alle <b>{{ s.artikel }}</b></a>
   <a href="?status=offen" class="{{ 'active' if status == 'offen' }}">Noch zu prüfen <b>{{ s.offen }}</b></a>
   {% for st in statuses if (st != "UNVERAENDERT" or upd.scope == "TEIL") and s.get(st, 0) %}<a href="?status={{ st }}" class="{{ 'active' if status == st }}">{{ labels[st] }} <b>{{ s.get(st, 0) }}</b></a>{% endfor %}
+  {% if s.entfernt %}<a href="?status=entfernt" class="{{ 'active' if status == 'entfernt' }}">Entfernt <b>{{ s.entfernt }}</b></a>{% endif %}
 </nav>
 
 <div class="toolbar card">
@@ -90,31 +98,47 @@
     <label>Prüfgrund <select name="grund"><option value="">alle</option>{% for k, v in reasons.items() %}<option value="{{ k }}" {% if k == grund %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
     <button type="submit" class="secondary">Filtern</button>
   </form>
-  <details class="calc-box" data-open-on-select>
-    <summary>Einzelne Artikel anders kalkulieren (z. B. Faktor 2,8 statt Standard)</summary>
-    <p class="hint">Artikel in der Tabelle links anhaken, Faktor eingeben, übernehmen. Gilt dauerhaft für diese Artikel, auch bei den nächsten Abgleichen.</p>
-    <form method="post" action="/aktualisierungen/{{ upd.id }}/ausnahmen" id="ausnahme-form" class="row">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">
+</div>
+
+{# Auswahl: Artikel links anhaken (Umschalt+Klick für einen Bereich) und gemeinsam bearbeiten #}
+<form method="post" action="/aktualisierungen/{{ upd.id }}/auswahl" id="auswahl-form" class="card select-bar" data-select-bar data-total="{{ info.total }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields }}
+  <div class="select-info">
+    <b data-select-count>Auswahl</b>
+    <span class="hint" data-select-hint>Artikel links anhaken (Umschalt+Klick für mehrere) und gemeinsam bearbeiten</span>
+    {% if info.total > rows | length %}<label class="inline-label m0"><input type="checkbox" name="alle_im_filter" value="1" data-select-filter> alle {{ info.total }} Einträge dieses Filters</label>{% endif %}
+  </div>
+  {# „Anders kalkulieren“ steht im Quelltext vorn: Enter im Faktorfeld löst dann „Übernehmen“ aus, nie „Bestätigen“ #}
+  <details class="select-calc">
+    <summary>Anders kalkulieren</summary>
+    <div class="row">
       <label>Faktor <input name="factor" size="6" placeholder="z. B. 2,8"></label>
       <label>oder Regel <select name="rule_id"><option value="">–</option>{% for r in all_rules %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}</select></label>
       <button type="submit" name="action" value="setzen">Übernehmen</button>
-      <button type="submit" name="action" value="entfernen" class="secondary">Zurück auf Standard</button>
-    </form>
+      <button type="submit" name="action" value="standard" class="secondary">Zurück auf Standard</button>
+    </div>
+    <p class="hint m0">Gilt dauerhaft für diese Artikelnummern, auch bei den nächsten Abgleichen.</p>
   </details>
-</div>
+  {% if not upd.adopted_list_id %}
+  <div class="row select-actions">
+    <button type="submit" name="action" value="bestaetigen" class="secondary" title="Angezeigten Vorschlag übernehmen, bei „fehlt beim Hersteller“ bleibt der alte Preis">{{ icon("check", 16) }} Bestätigen</button>
+    <button type="submit" name="action" value="entfernen" class="secondary" title="Artikel kommen nicht in die neue Preisliste; im Reiter „Entfernt“ und in der Excel-Liste nachlesbar">{{ trash() }} Aus unserer Liste entfernen</button>
+    <button type="submit" name="action" value="zuruecknehmen" class="secondary" title="Bestätigung bzw. Entfernen zurücknehmen">{{ icon("undo", 16) }} Zurücknehmen</button>
+  </div>
+  {% endif %}
+</form>
 
 {% set base_query = ({"status": status, "grund": grund, "q": q} | urlencode) ~ "&" %}
 {% include "_pager.html" %}
 <div class="scroll">
 <table class="review-table">
-  <thead><tr><th class="sel" title="für „anders kalkulieren“ auswählen"><span class="sr">Auswahl</span></th><th>Artikel</th><th class="num">EK alt → neu</th><th class="num">VK alt → neu</th><th class="num">Faktor / Marge</th><th>Status &amp; Hinweise</th><th>Prüfung</th></tr></thead>
+  <thead><tr><th class="sel"><input type="checkbox" data-select-page hidden aria-label="alle auf dieser Seite auswählen" title="alle auf dieser Seite auswählen"></th><th>Artikel</th><th class="num">EK alt → neu</th><th class="num">VK alt → neu</th><th class="num">Faktor / Marge</th><th>Status &amp; Hinweise</th><th>Prüfung</th></tr></thead>
   <tbody>
   {% for i in rows %}
     {% set open = i.needs_review and not i.reviewed_at %}
     {% set new = i.decision != "ALT" %}
-    <tr class="{{ 'open' if open }}">
-      <td class="sel"><input type="checkbox" name="item" value="{{ i.id }}" form="ausnahme-form" aria-label="auswählen"></td>
+    <tr class="{{ 'open' if open }}{{ 'removed' if i.removed_at }}">
+      <td class="sel"><input type="checkbox" name="item" value="{{ i.id }}" form="auswahl-form" aria-label="{{ i.article_number }} auswählen"></td>
       <td class="art"><b>{{ i.article_number | artnr(codes.get(i.manufacturer_id)) }}</b>{% if i.extra_number %} <span class="small hint extra-nr" title="Herstellerartikelnummer">Hst.-Nr. {{ i.extra_number }}</span>{% endif %}{% if i.rule_label and i.rule_label.startswith("Ausnahme") %} <span class="badge NEUER_ARTIKEL" title="{{ i.rule_label }}">eigene Kalkulation</span>{% endif %}
         <div class="desc">{{ i.description or "" }}</div></td>
       <td class="num"><span class="old">{{ i.old_amount | money }}</span> → <b>{{ i.final_ek | money }}</b>
@@ -128,7 +152,7 @@
         {% if i.note %}<div class="small">{{ i.note }}</div>
         {% elif i.reasons %}<div class="small">{% for r in i.reasons %}{{ reasons[r] }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
         {% if i.note and i.reasons and i.reasons | length > 1 %}<div class="small">{% for r in i.reasons %}{{ reasons[r] }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-        {% if i.decision == "ALT" and not (i.note and "alt" in i.note) %}<div class="small"><b>Alter EK/VK bleibt</b></div>{% endif %}
+        {% if i.decision == "ALT" and not i.removed_at and not (i.note and "alt" in i.note) %}<div class="small"><b>Alter EK/VK bleibt</b></div>{% endif %}
         {% set h = i.ai_hint %}
         {% if h and h.status in ("TREFFER", "KEIN_TREFFER", "UNKLAR") and not i.reviewed_at and i.status in ("NICHT_IN_HERSTELLERLISTE", "NICHT_EINDEUTIG") %}
         <div class="ai-hint {{ h.status }}">
@@ -155,7 +179,13 @@
           {% if i.check_ok %}<div class="check-ok">Gegenrechnung stimmt</div>{% elif i.check_ok == false %}<div class="check-bad">Gegenrechnung abweichend</div>{% endif %}
         </details>{% endif %}</td>
       <td class="review small">
-        {% if not i.needs_review %}<span class="hint">–</span>
+        {% if i.removed_at %}
+          <span class="removed-note">{{ trash() }} Entfernt: {{ reviewers.get(i.removed_by, "?") }}, {{ i.removed_at | dt }}</span>
+          {% if not upd.adopted_list_id %}<form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="zuruecknehmen">{{ back_fields }}
+            <button type="submit" class="secondary">zurücknehmen</button>
+          </form>{% endif %}
+        {% elif not i.needs_review %}<span class="hint">–</span>
         {% elif i.reviewed_at %}
           <span class="reviewed">{{ icon("check", 16) }} {{ reviewers.get(i.reviewed_by, "?") }}, {{ i.reviewed_at | dt }}</span>
           <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
@@ -176,10 +206,10 @@
           </form>
         {% else %}
           <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="bestaetigen">
-            <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields }}
             {% if i.status != "FEHLER" %}<input name="manual_vk" placeholder="VK von Hand" title="leer lassen = angezeigten VK übernehmen">{% endif %}
-            <button type="submit">{{ "alten Preis behalten" if i.status in ("FEHLER", "NICHT_IN_HERSTELLERLISTE") else "bestätigen" }}</button>
+            <button type="submit" name="action" value="bestaetigen">{{ "alten Preis behalten" if i.status in ("FEHLER", "NICHT_IN_HERSTELLERLISTE") else "bestätigen" }}</button>
+            {% if i.status == "NICHT_IN_HERSTELLERLISTE" %}<button type="submit" name="action" value="entfernen" class="secondary" title="Kommt nicht in die neue Preisliste">{{ trash() }} entfernen</button>{% endif %}
           </form>
         {% endif %}
       </td>
