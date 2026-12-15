@@ -448,12 +448,6 @@ class PriceUpdateItem(Base):
     # Aus unserer Liste entfernt (kommt nicht in die neue Preisliste); bleibt hier zum Nachlesen gespeichert
     removed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_price_update_items_removed_by"))
     removed_at: Mapped[datetime | None] = mapped_column(DateTime)
-
-    @property
-    def old_vk_kept(self) -> bool:
-        """Alter VK bleibt zum neuen EK (Abverkauf, Sonderpreis, EK Vorjahr 0,01): nicht kalkuliert.
-        Dann keinen Faktor zeigen – „2,5“ sähe aus, als wäre mit 2,5 multipliziert worden."""
-        return self.decision == "MANUELL" and self.vk_old is not None and self.final_vk == self.vk_old
     source_currency: Mapped[str | None] = mapped_column(String(3))
     ek_text: Mapped[str | None] = mapped_column(Text)  # Rechenweg EK (Rabatt, Umrechnung)
     rule_label: Mapped[str | None] = mapped_column(String(250))
