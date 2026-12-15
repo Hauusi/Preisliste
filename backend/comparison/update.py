@@ -251,7 +251,7 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
             row["status"] = "PRUEFEN"
     if base.id is None:
         row.pop("base_article_id")  # neue Version: gehört zur Zeile ihres Artikels, wird vom Aufrufer gesetzt
-    # Auch bei „alter Preis bleibt“ und „VK von Hand“ den tatsächlichen Faktor zeigen
+    # Tatsächlicher Faktor der Endpreise; angezeigt wird er nicht, wenn der alte VK zum neuen EK bleibt (old_vk_kept)
     row["factor"] = vk_factor(row.get("final_ek"), row.get("final_vk"))
     row["reasons"] = sorted(set(reasons)) or None
     row["note"] = "; ".join(notes) or None
@@ -642,6 +642,7 @@ def undo_review(item: PriceUpdateItem) -> None:
     if item.decision == "MANUELL":
         item.final_vk = item.calculated_amount if item.calculated_amount is not None else item.vk_old
         item.decision = "NEU" if item.calculated_amount is not None else "ALT"
+        item.factor = vk_factor(item.final_ek, item.final_vk)
 
 
 def remove_items(items: list[PriceUpdateItem], user_id: int) -> list[PriceUpdateItem]:

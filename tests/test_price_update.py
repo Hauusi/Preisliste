@@ -274,15 +274,22 @@ def test_default_threshold_5_percent_one_decimal_and_factor_everywhere(admin_cli
     assert (b.difference_percent, b.status) == (D("5.0"), "PRUEFEN") and "EK_AENDERUNG" in b.reasons
     assert "EK +5,0 % (Prüfschwelle 5 %)" in b.note
     assert a.factor == D("2") and cc.decision == "ALT" and cc.factor == D("2.5")
-    assert d.decision == "MANUELL" and d.factor == D("1.9")
+    assert d.decision == "MANUELL" and d.factor == D("1.9") and d.old_vk_kept  # alter VK zum neuen EK
     url = f"/aktualisierungen/{upd.id}"
     c.post(f"{url}/positionen/{b.id}", data={"csrf_token": c.csrf, "action": "bestaetigen", "manual_vk": "220,00"})
     _, items = _items()
-    assert (items["B"].decision, items["B"].factor) == ("MANUELL", D("2.1"))
+    assert (items["B"].decision, items["B"].factor) == ("MANUELL", D("2.1")) and not items["B"].old_vk_kept
     wb = openpyxl.load_workbook(io.BytesIO(c.get(f"{url}/export?entwurf=1").content))
     ws = wb["ENTWURF Neue Preisliste"]
     head = [x.value for x in ws[1]]
     rows = {r[0].value: r for r in ws.iter_rows(min_row=2)}
     col = head.index("Faktor VK/EK")
     assert rows["RAC"][col].value == 2.5 and rows["RAA"][col].value == 2
+    assert rows["RAD"][col].value is None and rows["RAB"][col].value == 2.1  # alter VK bleibt: kein Faktor
+    page = c.get(url + "?status=alle").text
+    assert "Alter VK bleibt – nicht kalkuliert, daher kein Faktor" in page
+    # Zurücknehmen = kalkulierter VK, der Faktor wird neu bestimmt
+    c.post(f"{url}/positionen/{d.id}", data={"csrf_token": c.csrf, "action": "zuruecknehmen"})
+    d = _items()[1]["D"]
+    assert (d.decision, d.final_vk, d.factor, d.old_vk_kept) == ("NEU", D("100.00"), D("2.0"), False)
     assert rows["RAB"][head.index("EK Δ%")].number_format == '0.0" %"'

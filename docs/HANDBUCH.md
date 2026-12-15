@@ -296,7 +296,9 @@ in der Excel-Ausgabe, sondern in der App (Prüfseite, „Rechenweg“ je Zeile, 
 - Der **Rechenweg** auf der Prüfseite nennt die Zeile der Herstellerliste, aus der der Preis stammt.
 - Der **Faktor VK/EK** ist das tatsächliche Verhältnis der endgültigen Preise, auf **eine Nachkommastelle** gerundet
   (2,8). Durch die VK-Rundung kann er leicht vom eingestellten Faktor abweichen; bei „alter Preis bleibt“ und
-  „VK von Hand“ zeigt er das Verhältnis dieser Preise (z. B. 3,1).
+  „VK von Hand“ zeigt er das Verhältnis dieser Preise (z. B. 3,1). **Kein Faktor** (Prüfseite „–“, Excel leer), wenn
+  zum neuen EK der **alte VK bleibt** (EK Vorjahr 0,01/Abverkauf, Sonderpreis): dort wurde nicht multipliziert, ein
+  Wert wie 2,5 würde täuschen. Die Marge steht weiter da.
 
 ## 7. Neue Artikel unterm Jahr
 
