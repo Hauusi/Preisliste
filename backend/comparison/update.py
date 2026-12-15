@@ -104,11 +104,11 @@ def _price(a: Article | None, price_type: str):
 
 
 def vk_factor(ek, vk) -> Decimal | None:
-    """Faktor VK/EK der endgültigen Preise, auf eine Nachkommastelle (Cent-/VK-Rundung erzeugt sonst 2,8013).
+    """Faktor VK/EK der endgültigen Preise, auf zwei Nachkommastellen (119,90 / 47,20 = 2,54).
     Leer ohne echten EK (fehlt oder Platzhalter 0,01)."""
     if ek is None or vk is None or ek <= PLACEHOLDER_EK:
         return None
-    return (vk / ek).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return (vk / ek).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _pct(old, new):
@@ -251,7 +251,7 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
             row["status"] = "PRUEFEN"
     if base.id is None:
         row.pop("base_article_id")  # neue Version: gehört zur Zeile ihres Artikels, wird vom Aufrufer gesetzt
-    # Tatsächlicher Faktor der Endpreise; angezeigt wird er nicht, wenn der alte VK zum neuen EK bleibt (old_vk_kept)
+    # Auch bei „alter Preis bleibt“ und „VK von Hand“ den tatsächlichen Faktor zeigen
     row["factor"] = vk_factor(row.get("final_ek"), row.get("final_vk"))
     row["reasons"] = sorted(set(reasons)) or None
     row["note"] = "; ".join(notes) or None

@@ -286,7 +286,7 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
             row += [main.money(i.source_amount), i.source_currency]
         row += [main.money(i.old_amount), main.money(i.final_ek),
                main.percent(ek_pct), main.money(i.vk_old), main.money(i.final_vk), main.percent(vk_pct),
-               main._cell(None if i.old_vk_kept else compact(vk_factor(i.final_ek, i.final_vk))),
+               main._cell(compact(vk_factor(i.final_ek, i.final_vk))),
                main.percent(margin(i.final_ek, i.final_vk)),
                i.currency]
         if draft:
