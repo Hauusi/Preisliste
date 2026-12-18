@@ -95,7 +95,10 @@
 .ds-doc .art-table col.c-rowimg { width: calc(28mm * var(--rs, 1)); }
 .ds-doc .rows-gross .art-table col.c-rowimg { width: calc(44mm * var(--rs, 1)); }
 .ds-doc .art-table td.img img { max-width: calc(22mm * var(--s, 1)); max-height: calc(28mm * var(--s, 1)); object-fit: contain; }
-.ds-doc .art-table td.rowimg img { max-width: 100%; max-height: calc(6mm * var(--rs, 1)); object-fit: contain; display: block; margin: 0 auto; }
+/* Zeilenbilder: links in der Zelle; die Spaltenbreite passt datasheet.js an das breiteste Bild an */
+.ds-doc .art-table td.rowimg img { max-width: 100%; max-height: calc(6mm * var(--rs, 1)); object-fit: contain; display: block; margin: 0; }
+/* Artikelnummer direkt neben dem Zeilenbild statt mittig in ihrer Spalte */
+.ds-doc .art-table td.rowimg + td.nr { text-align: left; }
 .ds-doc .rows-gross .art-table td { height: max(9.3mm, calc(3mm + 14mm * var(--rs, 1))); }
 .ds-doc .rows-gross .art-table td.rowimg img { max-height: calc(14mm * var(--rs, 1)); }
 .ds-doc .color { display: inline-block; width: 3.2mm; height: 3.2mm; border-radius: 50%; vertical-align: middle; }
