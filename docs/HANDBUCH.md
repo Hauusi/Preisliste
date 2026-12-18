@@ -483,8 +483,8 @@ bleiben unverändert. Bei englischen Blättern listet der Prüfbericht Begriffe 
   (nach rechts/unten größer, nach links/oben kleiner, 30–300 %, die Prozentzahl wird beim Ziehen angezeigt). Gilt für
   Produktbilder, Bilder bei der Spezifikation, Anwendungsbilder, Bild-Bausteine und Gruppenbilder der Tabellen.
   **Zeilenbilder einer Tabelle** (kleine Artikelbilder links in den Zeilen, z. B. Bestellinformationen) haben einen
-  gemeinsamen Wert: an einem Bild ziehen ändert alle Zeilen dieser Tabelle gleich (50–250 %, die Bildspalte wird
-  mit breiter/schmäler). Doppelklick auf den Griff = Originalgröße; Doppelklick auf ein Produktbild setzt Platz
+  gemeinsamen Wert: an einem Bild ziehen ändert alle Zeilen dieser Tabelle gleich (50–250 %). Die Zeilenbilder
+  stehen ganz links, die Bildspalte ist genau so breit wie das breiteste Bild, die Artikelnummer steht direkt daneben. Doppelklick auf den Griff = Originalgröße; Doppelklick auf ein Produktbild setzt Platz
   und Größe zurück. „Bilder zurücksetzen“ über der Vorschau (erscheint, sobald ein Bild verschoben oder skaliert ist)
   setzt alle Bilder zurück, auch die Zeilenbilder. Die Seitenaufteilung rechnet mit der Größe; wird eine Seite zu
   voll, erscheint wie gewohnt der rote Hinweis.

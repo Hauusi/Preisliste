@@ -46,7 +46,33 @@
     (doc || document).querySelectorAll("[data-rowscale]").forEach(function (t) {
       t.style.setProperty("--rs", t.getAttribute("data-rowscale"));
     });
+    fitRowImages(doc || document);
   }
+  // Spalte der Zeilenbilder so breit wie das breiteste Bild (statt fester Breite mit viel Leerraum daneben).
+  // Gerechnet aus dem Seitenverhältnis und der Höhe aus dem Stylesheet; wartet, bis die Bilder geladen sind.
+  var MM = 96 / 25.4;
+  function fitRowImages(root) {
+    root.querySelectorAll(".art-table").forEach(function (table) {
+      var col = table.querySelector("col.c-rowimg");
+      if (!col) { return; }
+      var imgs = Array.prototype.slice.call(table.querySelectorAll("td.rowimg img"));
+      var pending = imgs.filter(function (i) { return !i.complete; });
+      if (pending.length) {
+        pending.forEach(function (i) { i.addEventListener("load", function () { fitRowImages(table.parentNode); }, { once: true }); });
+        return;
+      }
+      var widest = 0;
+      imgs.forEach(function (i) {
+        if (!i.naturalWidth || !i.naturalHeight) { return; }
+        var h = Math.min(i.naturalHeight, parseFloat(getComputedStyle(i).maxHeight) || i.naturalHeight);
+        widest = Math.max(widest, h * i.naturalWidth / i.naturalHeight);
+      });
+      if (!widest) { return; }
+      // + Innenabstand der Zelle (2 × 1,5 mm), höchstens 80 mm
+      col.style.width = Math.min(widest + 3 * MM, 80 * MM) + "px";
+    });
+  }
+
   window.dsPlace = place;
   place(document);
 
