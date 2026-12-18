@@ -603,3 +603,23 @@ def test_datasheet_job_page_uses_module_layout(admin_client, app):
     page = c.get(r.headers["location"]).text
     assert ">None<" not in page and ">wartet<" in page and "Liste einspielen" not in page  # kein Preislisten-Menü
     assert "öffnet sich automatisch" in page
+
+
+def test_row_image_size_per_table_is_saved_clamped_and_rendered(admin_client):
+    c = admin_client
+    sid = _new(c)
+    img = _upload(c, sid).json()["name"]
+    rows = [{"bild": img, "artnr": f"A{i}", "farbe": "", "beschreibung": "x", "werte": []} for i in range(2)]
+    table = {"typ": "tabelle", "titel": "Bestellinformationen", "zeilenbilder": "klein", "zeilen": rows}
+    assert _save(c, sid, _content(bloecke=[{**table, "zeilenbild_groesse": 999}])).status_code == 200
+    page = c.get(f"/datenblatt/{sid}").text
+    assert 'data-rowscale="2.5"' in page and 'data-size="@3"' in page
+    assert 'data-f="zeilenbild_groesse" value="250"' in page
+    printed = c.get(f"/datenblatt/{sid}/vorschau").text
+    assert 'data-rowscale="2.5"' in printed and 'data-size="@' not in printed  # Ziehgriff nur im Editor
+    # Höhe der Zeilen wächst mit dem Bild: klein 9,3 mm + 6 mm × (Faktor − 1)
+    block = ds.normalized(_content(bloecke=[{**table, "zeilenbild_groesse": 200}]))["bloecke"][-1]
+    assert abs(ds._row_height(block)(block["zeilen"][0]) - 15.3) < 0.01
+    assert ds.sanitize(_content(bloecke=[{**table, "zeilenbild_groesse": "x"}]), {img})["bloecke"][-1]["zeilenbild_groesse"] == 100
+    old = {k: v for k, v in table.items()}  # ältere Datenblätter ohne den Wert: Standardhöhe
+    assert ds._row_height(ds.normalized(_content(bloecke=[old]))["bloecke"][-1])(rows[0]) == ds.ROW_MM["klein"]

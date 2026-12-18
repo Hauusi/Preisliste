@@ -150,7 +150,7 @@
       <div class="dse-slots one" data-imgs="bild" title="Gruppenbild: gilt bis zur ersten Zeile mit eigenem Gruppenbild">{{ slot(b.bild, "Gruppenbild") }}</div>
       <div class="dse-tsettings-fields">
         <label>Gruppenbild <select data-f="bild_pos">{% for k, l in image_pos.items() %}<option value="{{ k }}"{% if b.bild_pos == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
-        <label>Bilder je Zeile <select data-f="zeilenbilder">{% for k, l in row_images.items() %}<option value="{{ k }}"{% if b.zeilenbilder == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+        <label>Bilder je Zeile <select data-f="zeilenbilder">{% for k, l in row_images.items() %}<option value="{{ k }}"{% if b.zeilenbilder == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><input type="hidden" data-f="zeilenbild_groesse" value="{{ b.zeilenbild_groesse or 100 }}"></label>
         <div class="dse-cols" title="Weitere Spalten rechts neben der Beschreibung, z. B. Zulassung oder Montage">
           <span>Zusatzspalten</span>
           {% for k in range(max_columns) %}<input data-col="{{ k }}" value="{{ b.spalten[k] if k < b.spalten | length else '' }}" maxlength="30" placeholder="{{ 'weitere Spalte' if k else 'z. B. Zulassung' }}" aria-label="Zusatzspalte {{ k + 1 }}">{% endfor %}

@@ -37,13 +37,14 @@ SINGLE_BLOCKS = ("intro", "spez", "anwendung")
 MAX_BLOCKS = 40
 IMAGE_HEIGHTS = {"S": ("klein", 25), "M": ("mittel", 45), "L": ("groß", 75)}
 ROW_IMAGES = {"klein": "klein (Artikelliste)", "gross": "groß (Zubehör)"}
+MIN_ROW_SCALE, MAX_ROW_SCALE = 50, 250  # Zeilenbilder: Spalte wächst mit, darum enger begrenzt als andere Bilder
 GROUP_IMAGE_POS = {"links": "links neben der Tabelle", "oben": "über der Tabelle"}
 
 
 def new_table(titel: str = "", zubehoer: bool = False) -> dict:
     """Leere Tabelle; Zubehör: Überschrift „Zubehör“, große Zeilenbilder, eigene Seite wie im Muster Gecko."""
     return {"typ": "tabelle", "neue_seite": False, "sichtbar": True, "titel": titel or ("Zubehör" if zubehoer else ""),
-            "zusatz": "", "bild": None, "bild_pos": "links", "zeilenbilder": "gross" if zubehoer else "klein",
+            "zusatz": "", "bild": None, "bild_pos": "links", "zeilenbilder": "gross" if zubehoer else "klein", "zeilenbild_groesse": 100,
             "spalten": [] if zubehoer else list(DEFAULT_COLUMNS), "zeilen": []}
 
 
@@ -311,7 +312,17 @@ def _table(b: dict, valid: set[str]) -> dict:
     return {"titel": _s(b.get("titel"), 80), "zusatz": _s(b.get("zusatz"), 80), "bild": _image(b.get("bild"), valid),
             "bild_pos": b.get("bild_pos") if b.get("bild_pos") in GROUP_IMAGE_POS else "links",
             "zeilenbilder": b.get("zeilenbilder") if b.get("zeilenbilder") in ROW_IMAGES else "klein",
+            "zeilenbild_groesse": _row_scale(b.get("zeilenbild_groesse")),
             "spalten": spalten, "zeilen": zeilen}
+
+
+def _row_scale(value) -> int:
+    """Größe der Zeilenbilder einer Tabelle in Prozent (alle Zeilen gleich, per Ziehen in der Vorschau)."""
+    try:
+        pct = round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return 100
+    return max(MIN_ROW_SCALE, min(MAX_ROW_SCALE, pct))
 
 
 def sanitize(raw, valid_images: set[str]) -> dict:
@@ -511,6 +522,7 @@ GAP_MM = 8  # Abstand nach jedem Baustein (entfällt nach dem letzten einer Seit
 TABLE_TITLE_MM, TABLE_HEAD_MM, TABLE_GAP_MM, BANNER_MM, TABLE_MIN_MM = 8, 6.6, 11, 30, 16
 SPLIT_MIN_TABLE = 6  # Tabellen bis zu so vielen Zeilen werden nie auf zwei Seiten geteilt
 ROW_MM, ROW_EXTRA_MM = {"": 7.7, "klein": 9.3, "gross": 17.2}, 3.8
+ROW_IMG_MM = {"klein": 6, "gross": 14}  # Bildhöhe in der Zeile bei 100 %
 
 
 def _lines(text: str, chars: int) -> int:
@@ -519,7 +531,8 @@ def _lines(text: str, chars: int) -> int:
 
 def _row_height(table: dict):
     with_images = any(r.get("bild") for r in table["zeilen"])
-    base = ROW_MM[table["zeilenbilder"]] if with_images else ROW_MM[""]
+    kind, scale = table["zeilenbilder"], table.get("zeilenbild_groesse", 100) / 100
+    base = max(ROW_MM[""], ROW_MM[kind] + ROW_IMG_MM[kind] * (scale - 1)) if with_images else ROW_MM[""]
 
     def height(row: dict) -> float:
         extra = max(_lines(row.get("beschreibung", ""), 70), *[_lines(v, 18) for v in row.get("werte", [])] or [1]) - 1
@@ -688,7 +701,7 @@ def paginate(content: dict, editor: bool = False) -> list[dict]:
         elif typ == "tabelle" and (block.get("zeilen") or (editor and (block["titel"] or block["zusatz"] or block["bild"]))):
             # Live-Vorschau: Tabelle ohne Artikelzeilen schon mit Überschrift und Bild zeigen (Platzhalter-Zeile);
             # im Druck erscheint sie erst mit Zeilen
-            part = {k: block[k] for k in ("titel", "zusatz", "bild", "spalten", "zeilenbilder")}
+            part = {k: block[k] for k in ("titel", "zusatz", "bild", "spalten", "zeilenbilder", "zeilenbild_groesse")}
             groups = any(r.get("gruppe") for r in block["zeilen"])  # Gruppenbilder ab einzelnen Zeilen: immer links
             part.update(typ="tabelle", bild_links=(bool(block["bild"]) and block["bild_pos"] == "links") or groups,
                         bild_oben=bool(block["bild"]) and block["bild_pos"] == "oben" and not groups,

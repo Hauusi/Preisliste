@@ -481,10 +481,13 @@ bleiben unverändert. Bei englischen Blättern listet der Prüfbericht Begriffe 
   Stelle ziehen (gilt auch für den Druck). Doppelklick setzt das Bild an seinen Platz zurück.
 - **Bildgröße ändern:** in der Live-Vorschau über ein Bild fahren, am blauen Griff an der Ecke unten rechts ziehen
   (nach rechts/unten größer, nach links/oben kleiner, 30–300 %, die Prozentzahl wird beim Ziehen angezeigt). Gilt für
-  Produktbilder, Bilder bei der Spezifikation, Anwendungsbilder, Bild-Bausteine und Gruppenbilder der Tabellen (nicht
-  für die kleinen Zeilenbilder). Doppelklick auf den Griff = Originalgröße; Doppelklick auf ein Produktbild setzt Platz
-  und Größe zurück. „Bilder zurücksetzen“ über der Vorschau (erscheint, sobald ein Bild verschoben oder skaliert ist) setzt alle Bilder zurück. Die Seitenaufteilung rechnet mit
-  der Größe; wird eine Seite zu voll, erscheint wie gewohnt der rote Hinweis.
+  Produktbilder, Bilder bei der Spezifikation, Anwendungsbilder, Bild-Bausteine und Gruppenbilder der Tabellen.
+  **Zeilenbilder einer Tabelle** (kleine Artikelbilder links in den Zeilen, z. B. Bestellinformationen) haben einen
+  gemeinsamen Wert: an einem Bild ziehen ändert alle Zeilen dieser Tabelle gleich (50–250 %, die Bildspalte wird
+  mit breiter/schmäler). Doppelklick auf den Griff = Originalgröße; Doppelklick auf ein Produktbild setzt Platz
+  und Größe zurück. „Bilder zurücksetzen“ über der Vorschau (erscheint, sobald ein Bild verschoben oder skaliert ist)
+  setzt alle Bilder zurück, auch die Zeilenbilder. Die Seitenaufteilung rechnet mit der Größe; wird eine Seite zu
+  voll, erscheint wie gewohnt der rote Hinweis.
 - **Aufteilung Text / Bilder** (Baustein Einleitung, neben „Produktbilder“): „Standard“ (Text 92 mm), „Größere Bilder“
   (Text 78 mm, Bildspalte breiter) oder „Mehr Text“ (Text 106 mm).
 - **Bilder:** Platz anklicken oder eine Datei hineinziehen. Gefüllte Bilder per Ziehen zwischen beliebigen Plätzen

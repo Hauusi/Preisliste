@@ -52,7 +52,8 @@
 
     {% elif t.typ == "tabelle" %}
     {% set nr_span = (1 if t.bild_links else 0) + (1 if t.zeilen_bilder else 0) + 1 + (1 if t.farben else 0) %}
-    <div class="part tbl rows-{{ t.zeilenbilder }}" data-block="{{ t.index }}">
+    {% set rs = t.zeilenbild_groesse or 100 %}
+    <div class="part tbl rows-{{ t.zeilenbilder }}" data-block="{{ t.index }}"{% if rs != 100 %} data-rowscale="{{ rs / 100 }}"{% endif %}>
       {% if t.titel or t.zusatz %}<h2 class="part-title">{% if t.titel %}<b>{{ t.titel }}</b>{% endif %}{% if t.titel and t.zusatz %} - {% endif %}{{ t.zusatz }}{% if t.fortsetzung %} <span class="cont">(Fortsetzung)</span>{% endif %}</h2>{% endif %}
       {% if t.bild_oben and not t.fortsetzung %}<div class="banner"><img src="{{ img ~ t.bild }}" alt=""{{ sz(t.bild, c, editor) }}></div>{% endif %}
       <table class="art-table">
@@ -62,7 +63,7 @@
         {% for r in t.zeilen %}
           <tr>
             {% if t.bild_links and r.gspan %}<td class="img" rowspan="{{ r.gspan }}">{% if r.gbild %}<img src="{{ img ~ r.gbild }}" alt=""{{ sz(r.gbild, c, editor) }}>{% endif %}</td>{% endif %}
-            {% if t.zeilen_bilder %}<td class="rowimg">{% if r.bild %}<img src="{{ img ~ r.bild }}" alt="">{% endif %}</td>{% endif %}
+            {% if t.zeilen_bilder %}<td class="rowimg">{% if r.bild %}<img src="{{ img ~ r.bild }}" alt=""{% if editor %} data-size="@{{ t.index }}"{% endif %}>{% endif %}</td>{% endif %}
             <td class="nr">{{ r.artnr }}</td>
             {% if t.farben %}<td class="dot">{{ r.farbe | color_dot }}</td>{% endif %}
             <td>{{ lines(r.beschreibung) }}</td>

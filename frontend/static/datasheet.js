@@ -42,6 +42,10 @@
     (doc || document).querySelectorAll("[data-scale]").forEach(function (img) {
       img.style.setProperty("--s", img.getAttribute("data-scale"));
     });
+    // Zeilenbilder einer Tabelle: ein Faktor für alle Zeilen (Spaltenbreite und Bildhöhe)
+    (doc || document).querySelectorAll("[data-rowscale]").forEach(function (t) {
+      t.style.setProperty("--rs", t.getAttribute("data-rowscale"));
+    });
   }
   window.dsPlace = place;
   place(document);
