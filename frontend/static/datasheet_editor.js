@@ -87,6 +87,7 @@
       b.bild = slotNames($('[data-imgs="bild"]', c))[0] || null;
       b.bild_pos = $('[data-f="bild_pos"]', c).value;
       b.zeilenbilder = $('[data-f="zeilenbilder"]', c).value;
+      b.zeilenbild_groesse = +$('[data-f="zeilenbild_groesse"]', c).value || 100;
       b.spalten = $$("[data-col]", c).map(function (i) { return i.value.trim(); });
       b.zeilen = own($('[data-list="zeilen"]', c), "[data-row]").map(function (r) {
         var grp = r.classList.contains("has-group") ? $(".t-grp [data-slot]", r).getAttribute("data-name") : "";
@@ -142,7 +143,8 @@
     var foot = $("[data-foot-sub]");
     if (foot) { foot.textContent = "Version " + (val(root, '[data-f="fuss.version"]') || "fehlt"); }
     var reset = $("[data-reset-images]");
-    if (reset) { reset.hidden = !Object.keys(offsets).length && !Object.keys(sizes).length; }
+    var rowSized = $$('[data-f="zeilenbild_groesse"]').some(function (f) { return +f.value && +f.value !== 100; });
+    if (reset) { reset.hidden = !Object.keys(offsets).length && !Object.keys(sizes).length && !rowSized; }
   }
 
   // ---------- Speichern + Live-Vorschau ----------
@@ -368,8 +370,25 @@
   handle.hidden = true;
   document.body.appendChild(handle);
   var hovered = null, sizing = null;
-  function scaleOf(img) { return (sizes[img.getAttribute("data-size")] || 100) / 100; }
+  // Kennung „@3“: Zeilenbilder der Tabelle in Baustein 3 – ein Wert für alle Zeilen, gespeichert in der Tabellenkarte
+  function rowField(key) { var c = cards()[+key.slice(1)]; return c && $('[data-f="zeilenbild_groesse"]', c); }
+  function scaleOf(img) {
+    var key = img.getAttribute("data-size");
+    if (key.charAt(0) === "@") { var f = rowField(key); return ((f && +f.value) || 100) / 100; }
+    return (sizes[key] || 100) / 100;
+  }
+  function storeScale(key, pct) {
+    if (key.charAt(0) === "@") { var f = rowField(key); if (f) { f.value = pct; } return; }
+    if (pct === 100) { delete sizes[key]; } else { sizes[key] = pct; }
+  }
   function applyScale(img, s) {
+    var key = img.getAttribute("data-size");
+    if (key.charAt(0) === "@") {  // ganze Tabelle, auch ihre Fortsetzung auf der nächsten Seite
+      preview.querySelectorAll('.tbl[data-block="' + key.slice(1) + '"]').forEach(function (t) {
+        if (s === 1) { t.style.removeProperty("--rs"); } else { t.style.setProperty("--rs", s); }
+      });
+      return;
+    }
     if (s === 1) { img.style.removeProperty("--s"); } else { img.style.setProperty("--s", s); }
   }
   function showHandle(img) {
@@ -403,7 +422,8 @@
     if (!sizing) { return; }
     // Faktor aus der Diagonale: rechts/unten ziehen = größer, links/oben = kleiner
     var f = 1 + ((e.clientX - sizing.x0) / sizing.w + (e.clientY - sizing.y0) / sizing.h) / 2;
-    sizing.s = Math.max(0.3, Math.min(3, Math.round(sizing.start * f * 20) / 20));
+    var row = sizing.key.charAt(0) === "@";
+    sizing.s = Math.max(row ? 0.5 : 0.3, Math.min(row ? 2.5 : 3, Math.round(sizing.start * f * 20) / 20));
     applyScale(sizing.img, sizing.s);
     showHandle(sizing.img);
     handle.textContent = Math.round(sizing.s * 100) + " %";
@@ -414,7 +434,7 @@
     handle.textContent = "";
     var pct = Math.round(sizing.s * 100);
     if (pct !== Math.round(sizing.start * 100)) {
-      if (pct === 100) { delete sizes[sizing.key]; } else { sizes[sizing.key] = pct; }
+      storeScale(sizing.key, pct);
       justMoved = true;
       setTimeout(function () { justMoved = false; }, 0);
       changed(true);
@@ -426,9 +446,18 @@
   handle.addEventListener("pointercancel", endSize);
   handle.addEventListener("dblclick", function () {
     if (!hovered) { return; }
-    delete sizes[hovered.getAttribute("data-size")];
+    storeScale(hovered.getAttribute("data-size"), 100);
     applyScale(hovered, 1);
     handle.hidden = true;
+    changed(true);
+  });
+
+  // Alle Bilder auf Standardgröße und -platz (auch die Zeilenbilder aller Tabellen)
+  root.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-reset-images]")) { return; }
+    sizes = {};
+    offsets = {};
+    $$('[data-f="zeilenbild_groesse"]').forEach(function (f) { f.value = 100; });
     changed(true);
   });
 

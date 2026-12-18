@@ -58,7 +58,7 @@ Editor mit Live-Vorschau: links Bausteine (Eigenschaften, Aufzählung & Produktb
 Zulassungslogos, Anwendungsbilder, beliebig viele Artikeltabellen, Zubehör und Bilder), rechts das A4-Blatt, das sich
 bei jeder Eingabe aktualisiert (Zoom, Seitenwechsel). Bausteine und Zeilen per Ziehen oder Menü (⋯) sortieren,
 einfügen, duplizieren, ausblenden, auf neuer Seite beginnen; Artikeltabelle mit Spaltenköpfen und Enter/Pfeil-Navigation;
-Prüfliste „was fehlt noch“; Rückgängig (auch Strg+Z). Bilder hineinziehen und tauschen. Kopf- und Fußzeile sind fest.
+Prüfliste „was fehlt noch“; Rückgängig (auch Strg+Z). Bilder hineinziehen und tauschen, Größe in der Vorschau an der Ecke ziehen (Zeilenbilder je Tabelle gemeinsam). Kopf- und Fußzeile sind fest.
 Automatisches Speichern, Druck/PDF über den Browser.
 **Aus Hersteller-Datenblatt erstellen:** PDF hochladen, der Baukasten wird automatisch gefüllt (Produktart als Titel, Serie, Beschreibung,
 Technische Daten, Artikelnummern, Bilder), danach nur prüfen. Optional formuliert die lokale KI den Text. Hersteller
