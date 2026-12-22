@@ -1,4 +1,5 @@
-"""Jeder Benutzer sieht nur seine eigenen Hersteller, Regeln, Listen, Abgleiche und Vergleiche; Admin sieht alles."""
+"""Jeder Benutzer sieht nur seine eigenen Hersteller, Regeln, Abgleiche und Vergleiche; Admin sieht alles.
+Importierte Preislisten sind für alle lesbar, ändern darf sie nur der Besitzer."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,7 +59,7 @@ def test_users_only_see_their_own_content(admin_client, user_client, berta, tmp_
         assert {r.owner_id for r in db.scalars(select(Rule))} == owners
 
     def pages(c):
-        return "".join(c.get(u).text for u in ("/", "/listen", "/hersteller", "/regeln", "/aktualisierungen",
+        return "".join(c.get(u).text for u in ("/", "/preisliste", "/hersteller", "/regeln", "/aktualisierungen",
                                                "/vergleiche"))
 
     a_pages, b_pages = pages(user_client), pages(berta)
@@ -66,13 +67,26 @@ def test_users_only_see_their_own_content(admin_client, user_client, berta, tmp_
     assert "ours_FZG" in b_pages and "ours_IND" not in b_pages and "Regel IND" not in b_pages
 
     # Direktzugriff auf fremde Inhalte: wie nicht vorhanden
-    foreign = [f"/listen/{bert['ours']}", f"/listen/{bert['ours']}/kalkulation", f"/listen/{bert['ours']}/meldungen",
+    foreign = [f"/listen/{bert['ours']}/kalkulation",
                f"/hersteller/{bert['mid']}", f"/regeln/{bert['rid']}", bert["upd"], bert["upd"] + "/export?entwurf=1",
-               bert["cmp"], bert["cmp"] + "/export", f"/api/price-lists/{bert['ours']}/articles",
+               bert["cmp"], bert["cmp"] + "/export",
                f"/listen/{bert['ours']}/loeschen", f"/hersteller/{bert['mid']}/loeschen", f"/regeln/{bert['rid']}/loeschen"]
     for url in foreign:
         assert user_client.get(url).status_code == 404, url
-    assert all(pl["name"].endswith("IND") for pl in user_client.get("/api/price-lists").json())
+
+    # Preislisten: jeder sieht die Listen aller Benutzer, aber nur lesend
+    page = user_client.get("/listen").text
+    assert "ours_IND" in page and "ours_FZG" in page and "berta" in page
+    assert f"/listen/{anna['ours']}/loeschen" in page and f"/listen/{bert['ours']}/loeschen" not in page
+    assert {"ours_IND", "ours_FZG"} <= {pl["name"] for pl in user_client.get("/api/price-lists").json()}
+    for url in (f"/listen/{bert['ours']}/export", f"/listen/{bert['ours']}/meldungen",
+                f"/api/price-lists/{bert['ours']}/articles"):
+        assert user_client.get(url).status_code == 200, url
+    page = user_client.get(f"/listen/{bert['ours']}").text
+    assert "Artikel FZG" in page and "von berta (nur ansehen)" in page
+    assert "/kalkulation" not in page and "/loeschen" not in page
+    page = user_client.get(f"/listen/{anna['ours']}").text
+    assert "nur ansehen" not in page and "/kalkulation" in page and "/loeschen" in page
 
     # Schreiben auf fremde Inhalte ebenso abgelehnt
     c = user_client
@@ -127,4 +141,8 @@ def test_import_offers_only_own_manufacturers(user_client, berta, tmp_path, app)
         "col_2": "supplier_price", "manufacturer_id": str(bertas.id), "currency": "EUR"})
     assert r.status_code == 400 and "Hersteller nicht gefunden" in r.text
     # fremde Entwürfe sind nicht erreichbar
-    assert berta.get(f"/import/{list_id}").status_code == 404
+    for url in (f"/import/{list_id}", f"/listen/{list_id}", f"/listen/{list_id}/meldungen", f"/listen/{list_id}/export",
+                f"/api/price-lists/{list_id}/articles"):
+        assert berta.get(url).status_code == 404, url
+    assert f"/import/{list_id}" not in berta.get("/listen").text
+    assert list_id not in [pl["id"] for pl in berta.get("/api/price-lists").json()]

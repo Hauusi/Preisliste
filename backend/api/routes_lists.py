@@ -11,7 +11,7 @@ from backend.api.render import render
 from backend.config import Settings, get_settings
 from backend.database.engine import get_db
 from backend.models.entities import Article, ImportMessage, Job, Manufacturer, PriceList, User
-from backend.services.access import get_visible, visible
+from backend.services.access import can_see, get_readable_list, readable_lists
 from backend.services.manufacturers import code_map, search_conditions
 
 router = APIRouter()
@@ -89,10 +89,10 @@ def process_memory_mb() -> int | None:
 
 @router.get("/listen")
 def price_lists(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    lists = db.scalars(visible(
+    lists = db.scalars(readable_lists(
         select(PriceList).options(selectinload(PriceList.manufacturer)).order_by(PriceList.uploaded_at.desc()),
-        PriceList, user)).all()
-    owners = {u.id: u.username for u in db.scalars(select(User))} if user.role == "admin" else {}
+        user)).all()
+    owners = {u.id: u.username for u in db.scalars(select(User))}
     return render(request, "price_lists.html", {"lists": lists, "owners": owners})
 
 
@@ -100,11 +100,12 @@ def price_lists(request: Request, db: Session = Depends(get_db), user: User = De
 def price_list(request: Request, list_id: int, status: str | None = None, q: str | None = None,
                page: int = 1, db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
                user: User = Depends(current_user)):
-    pl = get_visible(db, PriceList, list_id, user)
+    pl = get_readable_list(db, list_id, user)
     rows, info = query_articles(db, list_id, status, q, page, settings.page_size)
     manufacturers = {m.id: m.name for m in db.scalars(select(Manufacturer))}
     return render(request, "price_list.html", {
-        "pl": pl, "rows": rows, "info": info, "status": status if status in STATUSES else None,
+        "pl": pl, "own": can_see(pl, user), "owner": db.get(User, pl.uploaded_by) if pl.uploaded_by else None,
+        "rows": rows, "info": info, "status": status if status in STATUSES else None,
         "q": q or "", "statuses": STATUSES, "manufacturers": manufacturers, "codes": code_map(db),
         "status_labels": {"OK": "in Ordnung", "WARNUNG": "Warnung", "UNKLAR": "unklar", "FEHLER": "Fehler"},
     })
@@ -121,7 +122,7 @@ def export_list(request: Request, list_id: int, db: Session = Depends(get_db), u
     from backend.excel.export import export_price_list
     from backend.services.audit import audit
 
-    pl = get_visible(db, PriceList, list_id, user)
+    pl = get_readable_list(db, list_id, user)
     if pl.status != "IMPORTIERT":
         raise HTTPException(409, "Die Liste ist noch nicht fertig importiert")
     data = export_price_list(db, pl)
@@ -135,7 +136,7 @@ def export_list(request: Request, list_id: int, db: Session = Depends(get_db), u
 def messages(request: Request, list_id: int, level: str | None = None, page: int = 1,
              db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
              user: User = Depends(current_user)):
-    pl = get_visible(db, PriceList, list_id, user)
+    pl = get_readable_list(db, list_id, user)
     stmt = select(ImportMessage).where(ImportMessage.price_list_id == list_id)
     if level in LEVELS:
         stmt = stmt.where(ImportMessage.level == level)

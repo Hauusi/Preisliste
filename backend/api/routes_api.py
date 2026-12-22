@@ -10,7 +10,7 @@ from backend.api.routes_lists import query_articles
 from backend.config import Settings, get_settings
 from backend.database.engine import get_db
 from backend.models.entities import PriceList, User
-from backend.services.access import get_visible, visible
+from backend.services.access import get_readable_list, readable_lists
 from backend.services.manufacturers import code_map, with_code
 
 router = APIRouter(prefix="/api")
@@ -28,7 +28,7 @@ def price_lists(db: Session = Depends(get_db), user: User = Depends(current_user
     return [
         {"id": pl.id, "name": pl.name, "status": pl.status, "datei": pl.source_file,
          "hochgeladen": pl.uploaded_at.isoformat(), "zusammenfassung": pl.summary}
-        for pl in db.scalars(visible(select(PriceList).order_by(PriceList.id.desc()), PriceList, user))
+        for pl in db.scalars(readable_lists(select(PriceList).order_by(PriceList.id.desc()), user))
     ]
 
 
@@ -36,7 +36,7 @@ def price_lists(db: Session = Depends(get_db), user: User = Depends(current_user
 def articles(list_id: int, status: str | None = None, q: str | None = None, page: int = 1,
              db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
              user: User = Depends(current_user)):
-    get_visible(db, PriceList, list_id, user)
+    get_readable_list(db, list_id, user)
     rows, info = query_articles(db, list_id, status, q, page, settings.page_size)
     codes = code_map(db)
     return {

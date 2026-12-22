@@ -4,12 +4,12 @@
 {% block content %}
 <div class="page-head">
   <div><h1>{{ pl.name }} {% if pl.kind == "UNSERE" %}<span class="badge NEUER_ARTIKEL">Unsere Liste</span>{% elif pl.kind == "HERSTELLER" %}<span class="badge">Herstellerliste</span>{% endif %}</h1>
-    <p>{{ pl.source_file }}{% if pl.sheet %} · Blatt {{ pl.sheet }}{% endif %} · importiert {{ pl.imported_at | dt }}{% if pl.currency %} · {{ pl.currency }}{% endif %}</p></div>
+    <p>{{ pl.source_file }}{% if pl.sheet %} · Blatt {{ pl.sheet }}{% endif %} · importiert {{ pl.imported_at | dt }}{% if pl.currency %} · {{ pl.currency }}{% endif %}{% if not own %} · von {{ owner.username if owner else "unbekannt" }} (nur ansehen){% endif %}</p></div>
   <div class="actions m0">
     {% if pl.status == "IMPORTIERT" %}<a class="button secondary" href="/listen/{{ pl.id }}/export">{{ icon("download", 16) }} Als Excel herunterladen</a>{% endif %}
-    {% if pl.kind == "UNSERE" %}<a class="button" href="/import">{{ icon("upload", 16) }} Neue Herstellerliste einspielen</a>
+    {% if not own %}{% elif pl.kind == "UNSERE" %}<a class="button" href="/import">{{ icon("upload", 16) }} Neue Herstellerliste einspielen</a>
     {% else %}<a class="button" href="/listen/{{ pl.id }}/kalkulation">{{ "Abgleich starten" if pl.kind == "HERSTELLER" else "Kalkulieren" }}</a>{% endif %}
-    {% if user.role == "admin" or pl.uploaded_by == user.id %}<a class="button danger-link" href="/listen/{{ pl.id }}/loeschen">{{ trash() }} Löschen</a>{% endif %}
+    {% if own %}<a class="button danger-link" href="/listen/{{ pl.id }}/loeschen">{{ trash() }} Löschen</a>{% endif %}
   </div>
 </div>
 {% if request.query_params.get("neu") %}<p class="msg OK">Gespeichert. Das ist jetzt die aktuelle EK/VK-Liste{% if pl.manufacturer %} von {{ pl.manufacturer.name }}{% endif %}. Schickt der Hersteller eine neue Liste, einfach einspielen – der Abgleich startet automatisch.</p>{% endif %}
@@ -20,7 +20,7 @@
   <a class="stat {{ lvl }}" href="/listen/{{ pl.id }}/meldungen?level={{ lvl }}"><span>{{ pl.summary.messages[lvl] }}</span>{{ label }}</a>
   {% else %}<div class="stat OK"><span>{{ icon("check", 22) }}</span>keine Auffälligkeiten</div>{% endfor %}
 </div>
-{% if pl.summary.entfernt and pl.summary.aus_abgleich %}<p class="hint">{{ pl.summary.entfernt }} Artikel {{ "wurde" if pl.summary.entfernt == 1 else "wurden" }} beim Jahresabgleich aus der Liste entfernt – <a href="/aktualisierungen/{{ pl.summary.aus_abgleich }}?status=entfernt">ansehen</a>.</p>{% endif %}
+{% if pl.summary.entfernt and pl.summary.aus_abgleich %}<p class="hint">{{ pl.summary.entfernt }} Artikel {{ "wurde" if pl.summary.entfernt == 1 else "wurden" }} beim Jahresabgleich aus der Liste entfernt{% if own %} – <a href="/aktualisierungen/{{ pl.summary.aus_abgleich }}?status=entfernt">ansehen</a>{% endif %}.</p>{% endif %}
 {% if pl.summary.manufacturers_unknown %}<p class="msg FEHLER">Unbekannte Hersteller (nicht angelegt, Zeilen als Fehler markiert): {{ pl.summary.manufacturers_unknown | join(", ") }}</p>{% endif %}
 {% endif %}
 
@@ -56,5 +56,5 @@
 </table>
 </div>
 {% include "_pager.html" %}
-<p><a href="/listen/{{ pl.id }}/meldungen">Alle Meldungen anzeigen</a> · <a href="/listen/{{ pl.id }}/kalkulation">Kalkulieren</a> · <a href="/vergleiche">Vergleichen</a></p>
+<p><a href="/listen/{{ pl.id }}/meldungen">Alle Meldungen anzeigen</a>{% if own %} · <a href="/listen/{{ pl.id }}/kalkulation">Kalkulieren</a> · <a href="/vergleiche">Vergleichen</a>{% endif %}</p>
 {% endblock %}

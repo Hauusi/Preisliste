@@ -51,7 +51,9 @@ Grundsätze, die überall gelten:
   oder blockiert, statt still eine Annahme zu treffen.
 - **Geld wird exakt gerechnet** (Dezimalzahlen, keine Rundungsfehler), jeder VK wird unabhängig ein zweites Mal
   nachgerechnet („Gegenrechnung“).
-- **Jeder sieht nur seine eigenen Daten.** Administratoren sehen alles.
+- **Preislisten sehen alle, bearbeiten nur der Besitzer.** Fertig importierte Preislisten kann jeder Benutzer ansehen
+  und als Excel herunterladen. Hersteller, Regeln, Abgleiche, Vergleiche und Entwürfe sieht nur ihr Besitzer.
+  Administratoren sehen und bearbeiten alles.
 - **Alles wird protokolliert** (wer hat wann was importiert, geprüft, übernommen, gelöscht).
 - **Die KI ist optional** und macht nur Vorschläge, die man bestätigen muss.
 
@@ -342,7 +344,7 @@ EK/VK-Liste des Herstellers.
 
 ## 8. Preislisten ansehen und exportieren
 
-Menü **Preislisten**: alle Listen mit Art (Unsere Liste / Herstellerliste), Hersteller, Status, Artikelzahl,
+Menü **Preislisten**: alle Listen **aller Benutzer** (Spalte „Benutzer“; fremde nur ansehen und herunterladen) mit Art (Unsere Liste / Herstellerliste), Hersteller, Status, Artikelzahl,
 Meldungen. Die neueste „Unsere Liste“ je Hersteller ist die aktuelle.
 
 - Liste öffnen: Artikel mit Preisen, Filter nach Status, Suche (auch mit Kürzel), Meldungen des Imports.
@@ -863,7 +865,8 @@ Beträge liegen als exakter Dezimaltext (`DecimalText`), nie als float.
 - Cookies `httponly`, `secure`, `samesite=strict`; CSRF-Token in jedem Formular; Herkunftsprüfung bei POST.
 - Header: strenge Content-Security-Policy (nur eigene Skripte/Styles, keine Inline-Skripte), `X-Frame-Options: DENY`,
   `nosniff`, `no-store`.
-- Sichtbarkeit zentral in `services/access.py`; fremde Objekte liefern 404.
+- Sichtbarkeit zentral in `services/access.py`; fremde Objekte liefern 404. Ausnahme: importierte Preislisten
+  sind für alle lesbar (`get_readable_list`), Schreibzugriffe prüfen weiter den Besitzer.
 - Excel: Größen- und Zip-Prüfung vor dem Öffnen, Makros/`.xls` abgelehnt, `defusedxml` Pflicht, Formeln nie
   ausgeführt. Exporte gegen Formel-Einschleusung geschützt.
 - Datenblatt-Bilder: Inhaltsprüfung (Magic Bytes), kein SVG, zufällige Dateinamen, Auslieferung nur angemeldet.

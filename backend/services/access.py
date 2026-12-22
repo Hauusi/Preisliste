@@ -1,5 +1,8 @@
 """Sichtbarkeit pro Benutzer: jeder sieht nur seine eigenen Inhalte, Administratoren sehen alles.
 
+Ausnahme: fertig importierte Preislisten darf jeder ansehen und herunterladen (readable_lists, get_readable_list).
+Bearbeiten, Löschen, Kalkulieren und Abgleichen bleibt beim Besitzer (get_visible).
+
 Eigentümer-Spalte je Tabelle; abhängige Daten (Artikel, Ergebnisse, Ausnahmen, Zuordnungen) folgen ihrem
 übergeordneten Objekt. Nicht sichtbare Objekte werden wie nicht vorhanden behandelt (404), damit nichts
 über fremde Inhalte verraten wird.
@@ -8,6 +11,7 @@ Eigentümer-Spalte je Tabelle; abhängige Daten (Artikel, Ergebnisse, Ausnahmen,
 from __future__ import annotations
 
 from fastapi import HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.models.entities import (
@@ -64,6 +68,20 @@ def get_visible(db: Session, model, obj_id, user: User):
     if not can_see(obj, user):
         raise HTTPException(404, NOT_FOUND[model])
     return obj
+
+
+def readable_lists(stmt, user: User):
+    """Preislisten zum Ansehen: eigene (auch Entwürfe) und fertig importierte aller Benutzer."""
+    return stmt if is_admin(user) else stmt.where(or_(PriceList.uploaded_by == user.id,
+                                                      PriceList.status == "IMPORTIERT"))
+
+
+def get_readable_list(db: Session, list_id: int, user: User) -> PriceList:
+    """Preisliste nur zum Ansehen/Herunterladen (auch von anderen Benutzern)."""
+    pl = db.get(PriceList, list_id)
+    if pl is None or not (can_see(pl, user) or pl.status == "IMPORTIERT"):
+        raise HTTPException(404, NOT_FOUND[PriceList])
+    return pl
 
 
 def visible_or_none(db: Session, model, obj_id, user: User):
