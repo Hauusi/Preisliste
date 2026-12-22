@@ -9,6 +9,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session, selectinload
 
 from backend.calculations.engine import PriceInput, RuleDefinition, calculate
+from backend.calculations.general import effective_rule
 from backend.matching.cascade import Candidate, Item, match
 from backend.models.entities import (
     AiMatchSuggestion,
@@ -54,7 +55,7 @@ def _inputs(a: Article) -> list[PriceInput]:
 def _amounts(a: Article, cmp: Comparison, rule: RuleDefinition | None) -> tuple[dict, str | None]:
     """{Mindestmenge: (Betrag, Währung)} oder Fehlertext."""
     if cmp.price_type == "KALKULIERT":
-        res = calculate(rule, _inputs(a), cmp.quantity)
+        res = calculate(effective_rule(rule), _inputs(a), cmp.quantity)
         if res.status != "OK":
             return {}, res.error
         return {None: (res.result, res.currency)}, None

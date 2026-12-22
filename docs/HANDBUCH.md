@@ -99,7 +99,7 @@ Menü **Hersteller** → Name und Kürzel eingeben → „Anlegen“, danach die
 | **Kürzel** | 1–10 Zeichen A–Z/0–9, pro Benutzer eindeutig. Steht in Anzeige und Export direkt vor der Artikelnummer (Kürzel `NL` + `984-9020` = `NL984-9020`). Gespeichert wird die Nummer **ohne** Kürzel. |
 | **Aliase** | weitere Schreibweisen des Namens (mit `;` getrennt), helfen bei der Erkennung |
 | **Faktor** | Standardkalkulation: **VK = EK × Faktor**, z. B. 2,8. Legt automatisch die Regel „<Hersteller> Standard“ an. Jede Änderung erzeugt eine neue Regelversion. |
-| **VK-Rundung** | **Standard bei neuen Herstellern: auf 10 Cent aufrunden** (8,736 → 8,80). Weitere: keine (Cent) · auf 10 Cent · auf volle Euro · auf ,90 / ,95 / ,99 (Endungen runden immer **auf**, die Marge sinkt also nie). Gilt auch für „Kalk“ und „anders kalkulieren“. Bestehende Hersteller behalten ihre Einstellung. |
+| **VK-Rundung** | **Allgemeine Regel für alle Hersteller: auf 1 Nachkommastelle aufrunden** (8,736 → 8,80). Wählbar ist zusätzlich nur ,90 (aufrunden). Frühere Einstellungen, die nicht dazu passen (Cent, kaufmännisch auf 10 Cent, volle Euro, ,95 / ,99), wirken wie der Standard. Gilt auch für eigene Regeln, „Kalk“ und „anders kalkulieren“. |
 | **Herstellerliste enthält** | **EK** (Einkaufspreis direkt) oder **UVP** (dann ist der **Händlerrabatt** Pflicht: EK = UVP − Rabatt %) |
 | **Währung der Herstellerliste** | EUR, USD, CHF, SEK, NOK, DKK, GBP, PLN, CZK. Bei Fremdwährung ist der **Umrechnungskurs** Pflicht (1 SEK = 0,095 EUR). Unsere eigene Liste ist immer in Euro. |
 | **Prüfschwelle %** | ab dieser EK-Änderung (Standard 5 %, Erhöhung oder Senkung) muss ein Artikel im Abgleich geprüft werden |
@@ -186,9 +186,14 @@ unserer Artikel:
 
 1. **Zuordnung** zur Herstellerliste: exakt → normalisiert (ohne Leerzeichen, Bindestriche, Punkte) → ohne führende
    Nullen → ohne unser Kürzel → früher bestätigte Zuordnung. Unscharfe Treffer werden **nie** automatisch übernommen.
-2. **EK neu** = Herstellerpreis (bzw. UVP − Händlerrabatt, bei Fremdwährung × Kurs, auf Cent gerundet).
-3. **VK neu** = Kalkulation (siehe Reihenfolge in Abschnitt 4), danach **Gegenrechnung**. Weicht sie ab: Fehler,
+2. **EK neu** = Herstellerpreis (bzw. UVP − Händlerrabatt, bei Fremdwährung × Kurs, **kaufmännisch auf
+   2 Nachkommastellen** gerundet).
+3. **VK neu** = Kalkulation (siehe Reihenfolge in Abschnitt 4), erst auf Cent, dann **auf 1 Nachkommastelle
+   aufgerundet**, danach **Gegenrechnung**. Weicht sie ab: Fehler,
    der alte Preis bleibt.
+
+Bleibt der alte Preis, wird nur der EK auf 2 Nachkommastellen gerundet, der alte VK bleibt unverändert. Von Hand
+eingetragene VK gelten wie eingegeben (auf Cent). Bereits berechnete Abgleiche werden nicht nachträglich geändert.
 
 Artikel, die nur in der Herstellerliste stehen, werden ignoriert (sie gehören nicht zu unserem Sortiment).
 
@@ -360,6 +365,7 @@ Rabatt %, Aufschlag % (jeweils mit Basis: Startpreis, Zwischenpreis oder Ergebni
 Faktor, Fixbetrag, Staffelpreis für Menge, Mindestmenge, Runden auf Schrittweite, Runden auf Endung, Formel
 (`+ - * /`, Klammern, `min`, `max`, Variablen `start`, `current`, `quantity`, `transport`, `discount`, `s1`, `s2` …).
 Rundung kaufmännisch/mathematisch/auf/ab, 0–6 Stellen, **nach jedem Schritt** oder **nur am Ende**.
+Regeln ab EK ergeben einen VK und werden am Schluss immer auf 1 Nachkommastelle aufgerundet (allgemeine Regel).
 Jede Änderung erzeugt eine neue **Version**, alte Versionen bleiben unverändert (alte Ergebnisse nachvollziehbar).
 „Testen“ rechnet einen Beispielpreis mit Rechenweg. Referenz: 100,00 − 15 % = 85,00; + 4 % = 88,40.
 

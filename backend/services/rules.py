@@ -9,6 +9,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session, selectinload
 
 from backend.calculations.engine import PriceInput, RuleDefinition, calculate
+from backend.calculations.general import effective_rule
 from backend.models.entities import Article, CalculationResult, CalculationRun, Rule, RuleVersion, User
 
 
@@ -62,7 +63,7 @@ def run_calculation(db: Session, price_list_id: int, rv: RuleVersion, quantity: 
     for a in db.scalars(stmt):
         inputs = [PriceInput(p.price_type, p.amount, p.currency, p.min_quantity, p.discount_percent, p.transport_cost)
                   for p in a.prices]
-        res = calculate(defn, inputs, quantity)
+        res = calculate(effective_rule(defn), inputs, quantity)
         counts[res.status] += 1
         rows.append({"run_id": run.id, "article_id": a.id, "status": res.status, "start_amount": res.start,
                      "result_amount": res.result, "currency": res.currency, "trace": res.trace, "error": res.error})
