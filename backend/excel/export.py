@@ -207,7 +207,7 @@ def with_extra_number(description: str | None, extra: str | None) -> str | None:
 
 def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
     """Jahresabgleich: neue EK/VK-Liste mit unseren Artikeln. Entwurf deutlich gekennzeichnet."""
-    from backend.comparison.update import REASON_LABELS, STATUS_LABELS as UL, vk_factor
+    from backend.comparison.update import REASON_LABELS, RESOLUTION_LABELS, STATUS_LABELS as UL, vk_factor
     from backend.models.entities import PriceUpdateItem
 
     codes = code_map(db)
@@ -240,6 +240,7 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
         ("Prüfschwelle EK-Änderung %", upd.review_threshold), ("Artikel", s.get("artikel", 0)),
     ] + [(UL[k], s.get(k, 0)) for k in UL] + [
         ("Noch ungeprüft", open_),
+        ("Beim Hersteller angefragt (vorerst alter Preis)", s.get("anfrage", 0)),
         ("Aus unserer Liste entfernt (Blatt „Entfernt“)", s.get("entfernt", 0)),
         ("Nur beim Hersteller (ignoriert)", s.get("ignoriert_nur_beim_hersteller", 0))]:
         info.row([label, value])
@@ -262,7 +263,7 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
              ("VK neu", 12), ("VK Δ%", 10), ("Faktor VK/EK", 11), ("Marge %", 10), ("Währung", 9)]
     if draft:  # Prüfspalten nur im Entwurf; die endgültige Preisliste enthält sie nicht
         cols += [("Status", 20), ("Prüfhinweise", 60), ("Entscheidung", 20)]
-    cols += [("Kennzeichnung", 20)]
+    cols += [("Aktiv", 8), ("Kennzeichnung", 20)]
     header, widths = [c[0] for c in cols], [c[1] for c in cols]
     main = _Sheet(wb, "ENTWURF Neue Preisliste" if draft else "Neue Preisliste", header, widths)
     open_items = _Sheet(wb, "Zu prüfen", header, widths)
@@ -290,8 +291,9 @@ def export_price_update(db: Session, upd, draft: bool = False) -> bytes:
                main.percent(margin(i.final_ek, i.final_vk)),
                i.currency]
         if draft:
-            row += [UL.get(i.status, i.status), hints, decisions.get(i.decision, i.decision)]
-        row.append(None)
+            row += [UL.get(i.status, i.status), hints, RESOLUTION_LABELS.get(i.resolution)
+                    or decisions.get(i.decision, i.decision)]
+        row += [1 if i.active else 0, "Sonderpreis" if i.resolution == "SONDERPREIS" else None]
         main.row(row)
         if i.needs_review and not i.reviewed_at:
             open_items.row([open_items._cell(v.value, v.number_format) if isinstance(v, Cell) else v for v in row])
@@ -331,7 +333,7 @@ def export_customer_changes(db: Session, upd) -> bytes:
     sh = _Sheet(wb, "Preisänderungen", ["Artikelnummer", "Bezeichnung", "Preis bisher", "Preis neu", "Änderung %",
                                          "Gültig ab"], [18, 44, 14, 14, 12, 12])
     for i in items:
-        if i.removed_at or i.vk_old is None or i.final_vk is None or i.final_vk == i.vk_old:
+        if i.removed_at or not i.active or i.vk_old is None or i.final_vk is None or i.final_vk == i.vk_old:
             continue
         change = percent_change(i.vk_old, i.final_vk) if i.vk_old else None
         sh.row([with_code(i.article_number, codes.get(i.manufacturer_id)), i.description, sh.money(i.vk_old),
@@ -340,6 +342,51 @@ def export_customer_changes(db: Session, upd) -> bytes:
     info.row(["Hersteller", who])
     info.row(["Gültig ab", valid or "nicht angegeben"])
     info.row(["Preise", "netto, in " + (upd.base_list.currency or "EUR")])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _inquiry_reason(i) -> str:
+    """Warum wir anfragen – für den Hersteller formuliert, ohne unsere internen Angaben."""
+    cands = i.candidates or []
+    if cands and cands[0].get("dublette"):
+        prices = " / ".join(f"{money_de(Decimal(c['price']))} {c.get('currency') or ''}".strip()
+                            for c in cands if c.get("price"))
+        return "steht mehrfach mit unterschiedlichem Preis in Ihrer Liste" + (f" ({prices})" if prices else "")
+    if cands:
+        return ("nicht eindeutig in Ihrer Liste gefunden, ähnliche Nummern: "
+                + ", ".join(str(c.get("number") or "") for c in cands))
+    if i.status == "NICHT_IN_HERSTELLERLISTE":
+        return "nicht in Ihrer Liste enthalten"
+    if i.source_article_id and i.source_amount is None:
+        return "in Ihrer Liste ohne Preis"
+    if i.source_amount is not None:
+        return f"Preis bitte bestätigen (Ihre Liste: {money_de(i.source_amount)} {i.source_currency or ''})".strip()
+    return "bitte Preis nennen"
+
+
+def money_de(v: Decimal) -> str:
+    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def export_inquiry(db: Session, upd) -> bytes:
+    """Preisanfrage an den Hersteller: alle Artikel mit „beim Hersteller anfragen“, Preisspalte leer zum Ausfüllen.
+    Geht nach außen: Original-Nummern ohne unser Kürzel, keine EK/VK von uns."""
+    from backend.models.entities import PriceUpdateItem
+
+    items = db.scalars(select(PriceUpdateItem).where(
+        PriceUpdateItem.update_id == upd.id, PriceUpdateItem.resolution == "ANFRAGE",
+        PriceUpdateItem.removed_at.is_(None)).order_by(PriceUpdateItem.id)).all()
+    extra = any(i.extra_number for i in items)
+    label = "UVP" if upd.price_type == "UVP" else "EK"
+    cols = [("Artikelnummer", 20)] + ([("Herstellerartikelnummer", 22)] if extra else []) + [
+        ("Bezeichnung", 44), (f"Preis ({label})", 14), ("Währung", 10), ("Grund der Anfrage", 60)]
+    wb = openpyxl.Workbook(write_only=True)
+    sh = _Sheet(wb, "Preisanfrage", [c[0] for c in cols], [c[1] for c in cols])
+    for i in items:
+        sh.row([i.article_number] + ([i.extra_number] if extra else [])
+               + [i.description, sh.money(None), upd.list_currency or "EUR", _inquiry_reason(i)])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -371,6 +418,7 @@ def export_price_list(db: Session, pl: PriceList) -> bytes:
     with_margin = "EK" in present and "LISTE" in present
     has_scale = any(p.min_quantity is not None for a in articles for p in a.prices)
     has_kalk = any(a.calc_factor is not None for a in articles)
+    has_inactive = any(not a.active for a in articles)
 
     header = ["Artikelnummer", "Original-Nr.", "Hersteller", "Bezeichnung", "Kategorie", "Einheit"]
     widths = [18, 16, 18, 44, 18, 9]
@@ -383,6 +431,8 @@ def export_price_list(db: Session, pl: PriceList) -> bytes:
     if has_kalk:
         header, widths = header + ["Kalk"], widths + [8]
     header, widths = header + ["Währung", "Status"], widths + [9, 11]
+    if has_inactive:
+        header, widths = header + ["Aktiv"], widths + [8]
 
     wb = openpyxl.Workbook(write_only=True)
     sh = _Sheet(wb, "Preisliste", header, widths)
@@ -403,6 +453,8 @@ def export_price_list(db: Session, pl: PriceList) -> bytes:
                 row.append(sh._cell(compact(a.calc_factor)))  # 2,8 statt 2,80, 3 statt 3,0
             currency = next((p.currency for p in prices.values()), pl.currency)
             row += [currency, list_status(a.status, amounts.get("EK"), amounts.get("LISTE"))]
+            if has_inactive:
+                row.append(1 if a.active else 0)
             sh.row(row)
     info = _Sheet(wb, "Info", ["Angabe", "Wert"], [24, 70])
     for label, value in [("Liste", pl.name), ("Art", {"UNSERE": "Unsere EK/VK-Liste", "HERSTELLER": "Herstellerliste"}

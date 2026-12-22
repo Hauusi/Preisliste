@@ -15,13 +15,13 @@ from backend.api.deps import check_csrf, client_ip, current_user
 from backend.api.render import render
 from backend.api.routes_lists import page_info
 from backend.comparison.update import (
-    REASON_LABELS, SCOPES, STATUS_LABELS, STATUSES, accept, accept_selected, adopt_as_current, bulk_accept,
-    choose_candidate, decide_ai_hint, manufacturer_settings, refresh_summary, remove_items, rule_for_factor, run_update,
+    REASON_LABELS, RESOLUTION_LABELS, RESOLVABLE, SCOPES, STATUS_LABELS, STATUSES, accept, accept_selected, adopt_as_current, bulk_accept,
+    choose_candidate, decide_ai_hint, manufacturer_settings, refresh_summary, remove_items, resolve, rule_for_factor, run_update,
     set_article_rule, snapshot_exceptions, undo_review,
 )
 from backend.config import Settings, get_settings
 from backend.database.engine import get_db
-from backend.excel.export import export_customer_changes, export_price_update
+from backend.excel.export import export_customer_changes, export_inquiry, export_price_update
 from backend.excel.numbers import parse_amount
 from backend.api.routes_compare import list_manufacturer
 from backend.services.access import get_visible, visible, visible_or_none
@@ -106,7 +106,7 @@ def _get(db: Session, upd_id: int, user: User) -> PriceUpdate:
     return get_visible(db, PriceUpdate, upd_id, user)
 
 
-FILTERS = ("offen", "alle", "entfernt") + STATUSES
+FILTERS = ("offen", "alle", "entfernt", "anfrage") + STATUSES
 UNDO_MAX = 500  # so viele entfernte Positionen lassen sich direkt aus der Meldung wiederherstellen
 
 
@@ -117,6 +117,8 @@ def _filtered(db: Session, upd_id: int, status: str | None, grund: str | None, q
         stmt = stmt.where(PriceUpdateItem.needs_review.is_(True), PriceUpdateItem.reviewed_at.is_(None))
     elif status == "entfernt":
         stmt = stmt.where(PriceUpdateItem.removed_at.is_not(None))
+    elif status == "anfrage":
+        stmt = stmt.where(PriceUpdateItem.resolution == "ANFRAGE", PriceUpdateItem.removed_at.is_(None))
     elif status in STATUSES:
         stmt = stmt.where(PriceUpdateItem.status == status)
     if grund in REASON_LABELS:
@@ -151,7 +153,8 @@ def update_detail(request: Request, upd_id: int, status: str | None = None, grun
         **kb_context(request, db, upd.base_list.manufacturer if upd.base_list else None),
         "upd": upd, "rows": rows, "info": info, "status": status if status in FILTERS else "",
         "grund": grund if grund in REASON_LABELS else "", "q": q or "", "meldung": meldung,
-        "statuses": STATUSES, "labels": STATUS_LABELS, "reasons": REASON_LABELS, "codes": code_map(db),
+        "statuses": STATUSES, "labels": STATUS_LABELS, "reasons": REASON_LABELS,
+        "resolutions": RESOLUTION_LABELS, "resolvable": RESOLVABLE, "codes": code_map(db),
         "step": 4, "reviewers": reviewers, "fertig": bool(fertig and upd.adopted_list_id),
         "undo_ids": [v for v in rueck.split(",") if v.isdigit()][:UNDO_MAX],
         "bulk_open": db.scalar(select(func.count(PriceUpdateItem.id)).where(  # was „Alle bestätigen“ erfasst
@@ -175,6 +178,37 @@ def _back(upd_id: int, form, msg: str | None = None, undo: list[int] | None = No
     return RedirectResponse(f"/aktualisierungen/{upd_id}?{urlencode(params)}", status_code=303)
 
 
+def _amount(form, field: str, label: str) -> Decimal | None:
+    raw = str(form.get(field) or "").strip()
+    if not raw:
+        return None
+    parsed = parse_amount(raw, ",")
+    if not parsed.ok:
+        raise ValueError(f"{label} „{raw[:30]}“ ist keine gültige Zahl")
+    return parsed.value
+
+
+def _solve(db: Session, upd: PriceUpdate, item: PriceUpdateItem, form, user: User) -> str | None:
+    """Ausgewählte Lösung anwenden: Treffer der Herstellerliste oder eine der fünf anderen Lösungen."""
+    choice = str(form.get("loesung") or "")
+    if choice == "kein" or choice.isdigit():
+        choose_candidate(db, upd, item, None if choice == "kein" else int(choice), user.id)
+        return None
+    if choice != "aktiv":
+        prices = choice in ("preis", "sonderpreis")
+        resolve(db, upd, item, choice.upper(), user.id, _amount(form, "ek", "EK") if prices else None,
+                _amount(form, "vk", "VK") if prices else None)
+        return None
+    value = str(form.get("aktiv") or "").strip()
+    if value == "0":
+        resolve(db, upd, item, "INAKTIV", user.id)
+        return f"{item.article_number} ist inaktiv (0), der alte Preis bleibt"
+    if value != "1":
+        raise ValueError("Bitte 0 (inaktiv) oder 1 (aktiv) eingeben")
+    item.active = True
+    return f"{item.article_number} ist aktiv (1) – bitte noch eine Lösung für den Preis wählen"
+
+
 @router.post("/aktualisierungen/{upd_id}/positionen/{item_id}", dependencies=[Depends(check_csrf)])
 async def review_item(request: Request, upd_id: int, item_id: int, db: Session = Depends(get_db),
                       user: User = Depends(current_user)):
@@ -186,8 +220,9 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
     action = str(form.get("action") or "")
     before = {"status": item.status, "ek": str(item.final_ek), "vk": str(item.final_vk),
               "entscheidung": item.decision}
+    msg = None
     try:
-        if upd.adopted_list_id and action in ("entfernen", "zuruecknehmen"):
+        if upd.adopted_list_id and action in ("entfernen", "zuruecknehmen", "loesung", "aktivieren"):
             raise ValueError("Abgleich ist abgeschlossen – Änderungen nur in einem neuen Abgleich")
         if item.removed_at and action != "zuruecknehmen":
             raise ValueError("Position ist entfernt – erst zurücknehmen")
@@ -211,6 +246,12 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
             if raw != "kein" and not raw.isdigit():
                 raise ValueError("Kandidat wählen")
             choose_candidate(db, upd, item, None if raw == "kein" else int(raw), user.id)
+        elif action == "loesung":
+            msg = _solve(db, upd, item, form, user)
+        elif action == "aktivieren":
+            if item.resolution == "INAKTIV":
+                raise ValueError("Bitte „zurücknehmen“ verwenden")
+            item.active = True
         elif action in ("ki_uebernehmen", "ki_ablehnen"):
             decide_ai_hint(db, upd, item, action == "ki_uebernehmen", user.id)
         elif action == "zuruecknehmen":
@@ -225,10 +266,11 @@ async def review_item(request: Request, upd_id: int, item_id: int, db: Session =
     audit(db, user, "abgleich_position_" + action, "price_update_item", item.id,
           {"abgleich": upd.id, "artikel": item.article_number, "vorher": before,
            "nachher": {"status": item.status, "ek": str(item.final_ek), "vk": str(item.final_vk),
-                       "entscheidung": item.decision}}, client_ip(request))
+                       "entscheidung": item.decision, "loesung": item.resolution, "aktiv": item.active}},
+          client_ip(request))
     if action == "entfernen":
         return _back(upd_id, form, f"{item.article_number} aus unserer Liste entfernt", [item.id])
-    return _back(upd_id, form)
+    return _back(upd_id, form, msg)
 
 
 @router.post("/aktualisierungen/{upd_id}/alle-bestaetigen", dependencies=[Depends(check_csrf)])
@@ -255,6 +297,15 @@ def export(request: Request, upd_id: int, entwurf: int = 0, art: str = "", db: S
     upd = _get(db, upd_id, user)
     refresh_summary(db, upd)
     open_ = (upd.summary or {}).get("offen", 0)
+    if art == "anfrage":  # jederzeit abrufbar, auch solange noch Positionen offen sind
+        if not (upd.summary or {}).get("anfrage"):
+            raise HTTPException(409, "Kein Artikel ist mit „beim Hersteller anfragen“ gekennzeichnet")
+        data = export_inquiry(db, upd)
+        audit(db, user, "export_anfrage", "price_update", upd_id, ip=client_ip(request))
+        who = upd.base_list.manufacturer.name if upd.base_list.manufacturer else upd.base_list.name
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Preisanfrage_{who}_{upd_id}")[:80]
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
     if art == "kunden":
         # Preisänderungsliste für Kunden: nur geprüfte, endgültige Werte
         if open_:

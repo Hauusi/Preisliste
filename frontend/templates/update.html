@@ -15,6 +15,7 @@
       · Schwelle ±{{ upd.review_threshold | money }} %{% if upd.valid_from %} · gültig ab {{ upd.valid_from.split("-") | reverse | join(".") }}{% endif %}</p>
   </div>
   <div class="actions m0">
+    {% if s.anfrage %}<a class="button secondary" href="/aktualisierungen/{{ upd.id }}/export?art=anfrage">{{ icon("download", 16) }} Anfrageliste ({{ s.anfrage }})</a>{% endif %}
     {% if s.offen %}
       <a class="button secondary" href="/aktualisierungen/{{ upd.id }}/export?entwurf=1">{{ icon("upload", 16) }} Entwurf exportieren</a>
     {% elif upd.adopted_list_id %}
@@ -23,13 +24,38 @@
   </div>
 </div>
 {% set back_fields %}<input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">{% endset %}
-{% if meldung %}<div class="msg {{ 'UNKLAR' if meldung.startswith(('Bitte', 'Keine', 'Gültig ab:', 'Abgleich ist', 'Position ist', 'Unbekannte')) else 'OK' }}">{{ meldung }}
+{% if meldung %}<div class="msg {{ 'UNKLAR' if meldung.startswith(('Bitte', 'Beim Sonderpreis', 'EK ', 'VK ', 'Keine', 'Gültig ab:', 'Abgleich ist', 'Position ist', 'Unbekannte')) else 'OK' }}">{{ meldung }}
   {% if undo_ids and not upd.adopted_list_id %}<form method="post" action="/aktualisierungen/{{ upd.id }}/auswahl" class="msg-undo">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields }}
     {% for id in undo_ids %}<input type="hidden" name="item" value="{{ id }}">{% endfor %}
     <button type="submit" name="action" value="zuruecknehmen" class="link">{{ icon("undo", 14) }} Rückgängig</button>
   </form>{% endif %}</div>{% endif %}
 {% include "_kb_hints.html" %}
+
+{# Lösung wählen: Treffer der Herstellerliste (bei unklarer Zuordnung) oder eine der fünf anderen Lösungen #}
+{% macro solve_form(i) %}
+<form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}" data-solve>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="loesung">{{ back_fields }}
+  {% set dup = i.candidates and i.candidates[0].dublette %}
+  <select name="loesung" required aria-label="Lösung für {{ i.article_number }}"><option value="">{{ "– Zeile wählen –" if dup else "– Treffer oder Lösung –" if i.candidates else "– Lösung wählen –" }}</option>
+    {% if i.candidates %}<optgroup label="Aus der Herstellerliste">
+      {% for c in i.candidates %}{% if c.dublette %}<option value="{{ c.new_id }}">Zeile {{ c.row }}: {{ c.price | money if c.price else "kein Preis" }} {{ c.currency or "" }} – {{ c.description or "" }}</option>{% else %}<option value="{{ c.new_id }}">{{ c.number }} {{ c.description or "" }} ({{ c.score }} %)</option>{% endif %}{% endfor %}
+      {% if not dup %}<option value="kein">kein Treffer – nie wieder vorschlagen</option>{% endif %}
+    </optgroup>{% endif %}
+    <optgroup label="Andere Lösung">
+      <option value="aktiv">Artikel inaktiv? (0/1)</option>
+      <option value="vorjahr">Preis vom Vorjahr behalten</option>
+      <option value="anfrage">beim Hersteller anfragen</option>
+      <option value="preis">richtigen Preis eintragen</option>
+      <option value="sonderpreis">Sonderpreis eintragen</option>
+    </optgroup>
+  </select>
+  <label data-solve-for="aktiv">0 = inaktiv, 1 = aktiv <input name="aktiv" inputmode="numeric" pattern="[01]" maxlength="1" title="0 = inaktiv, 1 = aktiv" autocomplete="off"></label>
+  <label data-solve-for="preis sonderpreis">EK <input name="ek" inputmode="decimal" autocomplete="off"></label>
+  <label data-solve-for="preis sonderpreis">VK <input name="vk" inputmode="decimal" autocomplete="off" data-solve-optional="preis"></label>
+  <button type="submit">übernehmen</button>
+</form>
+{% endmacro %}
 
 {% set needs = s.artikel - s.get("OK", 0) - s.get("UNVERAENDERT", 0) %}
 <section class="card progress-card">
@@ -89,6 +115,7 @@
   <a href="?status=offen" class="{{ 'active' if status == 'offen' }}">Noch zu prüfen <b>{{ s.offen }}</b></a>
   {% for st in statuses if (st != "UNVERAENDERT" or upd.scope == "TEIL") and s.get(st, 0) %}<a href="?status={{ st }}" class="{{ 'active' if status == st }}">{{ labels[st] }} <b>{{ s.get(st, 0) }}</b></a>{% endfor %}
   {% if s.entfernt %}<a href="?status=entfernt" class="{{ 'active' if status == 'entfernt' }}">Entfernt <b>{{ s.entfernt }}</b></a>{% endif %}
+  {% if s.anfrage %}<a href="?status=anfrage" class="{{ 'active' if status == 'anfrage' }}">Beim Hersteller anfragen <b>{{ s.anfrage }}</b></a>{% endif %}
 </nav>
 
 <div class="toolbar card">
@@ -139,20 +166,21 @@
     {% set new = i.decision != "ALT" %}
     <tr class="{{ 'open' if open }}{{ 'removed' if i.removed_at }}">
       <td class="sel"><input type="checkbox" name="item" value="{{ i.id }}" form="auswahl-form" aria-label="{{ i.article_number }} auswählen"></td>
-      <td class="art"><b>{{ i.article_number | artnr(codes.get(i.manufacturer_id)) }}</b>{% if i.extra_number %} <span class="small hint extra-nr" title="Herstellerartikelnummer">Hst.-Nr. {{ i.extra_number }}</span>{% endif %}{% if i.rule_label and i.rule_label.startswith("Ausnahme") %} <span class="badge NEUER_ARTIKEL" title="{{ i.rule_label }}">eigene Kalkulation</span>{% endif %}
+      <td class="art"><b>{{ i.article_number | artnr(codes.get(i.manufacturer_id)) }}</b>{% if i.extra_number %} <span class="small hint extra-nr" title="Herstellerartikelnummer">Hst.-Nr. {{ i.extra_number }}</span>{% endif %}{% if i.rule_label and i.rule_label.startswith("Ausnahme") %} <span class="badge NEUER_ARTIKEL" title="{{ i.rule_label }}">eigene Kalkulation</span>{% endif %}{% if not i.active %} <span class="badge off">inaktiv</span>{% endif %}
         <div class="desc">{{ i.description or "" }}</div></td>
       <td class="num"><span class="old">{{ i.old_amount | money }}</span> → <b>{{ i.final_ek | money }}</b>
         {% if i.difference_percent is not none %}<div class="delta {{ 'up' if i.difference_percent > 0 else 'down' if i.difference_percent < 0 else '' }}">{{ "+" if i.difference_percent > 0 else "" }}{{ i.difference_percent | pct }} %</div>{% endif %}
         {% if foreign and i.source_amount is not none %}<div class="small">Hersteller {{ i.source_amount | money }} {{ i.source_currency or "" }}</div>{% endif %}</td>
       <td class="num"><span class="old">{{ i.vk_old | money }}</span> → <b>{{ i.final_vk | money }}</b>
-        {% if i.decision == "MANUELL" %}<div class="small">von Hand</div>{% elif i.vk_difference_percent is not none %}<div class="delta {{ 'up' if i.vk_difference_percent > 0 else 'down' if i.vk_difference_percent < 0 else '' }}">{{ "+" if i.vk_difference_percent > 0 else "" }}{{ i.vk_difference_percent | pct }} %</div>{% endif %}</td>
+        {% if i.decision == "MANUELL" and not i.resolution %}<div class="small">von Hand</div>{% elif i.vk_difference_percent is not none %}<div class="delta {{ 'up' if i.vk_difference_percent > 0 else 'down' if i.vk_difference_percent < 0 else '' }}">{{ "+" if i.vk_difference_percent > 0 else "" }}{{ i.vk_difference_percent | pct }} %</div>{% endif %}</td>
       <td class="num">{{ i.factor | num if i.factor is not none else "–" }}
         {% if i.final_ek is not none and i.final_ek > 0.01 and i.final_vk %}<div class="small">Marge {{ (((i.final_vk - i.final_ek) / i.final_vk) * 100) | round(1) | num }} %</div>{% endif %}</td>
       <td class="hints"><span class="badge {{ i.status }}">{{ labels[i.status] }}</span>
         {% if i.note %}<div class="small">{{ i.note }}</div>
         {% elif i.reasons %}<div class="small">{% for r in i.reasons %}{{ reasons[r] }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
         {% if i.note and i.reasons and i.reasons | length > 1 %}<div class="small">{% for r in i.reasons %}{{ reasons[r] }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-        {% if i.decision == "ALT" and not i.removed_at and not (i.note and "alt" in i.note) %}<div class="small"><b>Alter EK/VK bleibt</b></div>{% endif %}
+        {% if i.resolution %}<div class="small"><b>{{ resolutions[i.resolution] }}</b>{% if i.resolution_note %}: {{ i.resolution_note }}{% endif %}</div>
+        {% elif i.decision == "ALT" and not i.removed_at and not (i.note and "alt" in i.note) %}<div class="small"><b>Alter EK/VK bleibt</b></div>{% endif %}
         {% set h = i.ai_hint %}
         {% if h and h.status in ("TREFFER", "KEIN_TREFFER", "UNKLAR") and not i.reviewed_at and i.status in ("NICHT_IN_HERSTELLERLISTE", "NICHT_EINDEUTIG") %}
         <div class="ai-hint {{ h.status }}">
@@ -194,22 +222,20 @@
             <button type="submit" class="secondary">zurücknehmen</button>
           </form>
         {% elif i.status == "NICHT_EINDEUTIG" %}
-          <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="zuordnen">
-            <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="grund" value="{{ grund }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ info.page }}">
-            {% set dup = i.candidates and i.candidates[0].dublette %}
-            <select name="new_id" required><option value="">{{ "– Zeile wählen –" if dup else "– Treffer wählen –" }}</option>
-              {% for c in i.candidates or [] %}{% if c.dublette %}<option value="{{ c.new_id }}">Zeile {{ c.row }}: {{ c.price | money if c.price else "kein Preis" }} {{ c.currency or "" }} – {{ c.description or "" }}</option>{% else %}<option value="{{ c.new_id }}">{{ c.number }} {{ c.description or "" }} ({{ c.score }} %)</option>{% endif %}{% endfor %}
-              <option value="kein">kein Treffer – alten EK/VK behalten</option>
-            </select>
-            <button type="submit">übernehmen</button>
-          </form>
+          {{ solve_form(i) }}
         {% else %}
           <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back_fields }}
             {% if i.status != "FEHLER" %}<input name="manual_vk" placeholder="VK von Hand" title="leer lassen = angezeigten VK übernehmen">{% endif %}
             <button type="submit" name="action" value="bestaetigen">{{ "alten Preis behalten" if i.status in ("FEHLER", "NICHT_IN_HERSTELLERLISTE") else "bestätigen" }}</button>
             {% if i.status == "NICHT_IN_HERSTELLERLISTE" %}<button type="submit" name="action" value="entfernen" class="secondary" title="Kommt nicht in die neue Preisliste">{{ trash() }} entfernen</button>{% endif %}
+          </form>
+          {% if i.status in resolvable %}<details class="solve-more"><summary>Andere Lösung</summary>{{ solve_form(i) }}</details>{% endif %}
+        {% endif %}
+        {% if not i.active and i.resolution != "INAKTIV" and not i.removed_at and not upd.adopted_list_id %}
+          <form method="post" action="/aktualisierungen/{{ upd.id }}/positionen/{{ i.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="aktivieren">{{ back_fields }}
+            <button type="submit" class="secondary">wieder aktiv setzen</button>
           </form>
         {% endif %}
       </td>

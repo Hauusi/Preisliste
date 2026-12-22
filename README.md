@@ -34,6 +34,8 @@ Nach dem Login: Kachel-Startseite des **Sales Assistant**, Modul **Preisliste** 
    Faktor kalkulieren (gilt dauerhaft), geänderte Nummern per Auswahl oder KI-Vorschlag zuordnen. Mehrere Artikel
    lassen sich anhaken und gemeinsam bestätigen, anders kalkulieren oder **aus unserer Liste entfernen** (z. B. beim
    Hersteller entfallene Artikel; nachlesbar im Reiter „Entfernt“ und im Blatt „Entfernt“ der Excel-Liste).
+   Bei „Zuordnung unklar“ zusätzlich wählbar: inaktiv setzen (0/1), Vorjahrespreis behalten, beim Hersteller anfragen
+   (eigene Anfrageliste als Excel), richtigen Preis oder Sonderpreis eintragen.
 4. **Abschließen** (optional mit „gültig ab“): ein Klick übernimmt die neuen EK/VK als aktuelle Liste und lädt die
    fertige Excel-Liste herunter. Zusätzlich: **Preisänderungsliste für Kunden** (nur geänderte VK, alt → neu, gültig ab).
 
