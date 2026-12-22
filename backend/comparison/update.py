@@ -18,6 +18,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session, selectinload
 
 from backend.calculations.engine import PriceInput, RuleDefinition, calculate
+from backend.calculations.general import round_ek, vk_rule
 from backend.calculations.verify import recalc
 from backend.comparison.service import match_articles, percent_change
 from backend.excel.importer import normalize_article_number
@@ -142,7 +143,7 @@ class _Ctx:
     def __init__(self, db: Session, upd: PriceUpdate):
         self.upd = upd
         rv = db.get(RuleVersion, upd.rule_version_id) if upd.rule_version_id else None
-        self.rule = RuleDefinition.model_validate(rv.definition) if rv else None
+        self.rule = vk_rule(RuleDefinition.model_validate(rv.definition)) if rv else None
         self.rule_label = f"Standard: {db.get(Rule, rv.rule_id).name} v{rv.version}" if rv else None
         self.basis = upd.price_type  # EK oder UVP: was die Herstellerliste liefert
         self.discount = upd.dealer_discount
@@ -161,7 +162,7 @@ class _Ctx:
         for ex in upd.exceptions or []:
             erv = db.get(RuleVersion, ex["rule_version_id"])
             typ = EXCEPTION_LABELS.get(ex["typ"], ex["typ"])
-            self.exceptions.append({**ex, "rule": RuleDefinition.model_validate(erv.definition),
+            self.exceptions.append({**ex, "rule": vk_rule(RuleDefinition.model_validate(erv.definition)),
                                     "label": f"Ausnahme {typ} „{ex['wert']}“: {ex['regel']}"})
 
     def pick_rule(self, base: Article, source: Article | None):
@@ -223,7 +224,7 @@ def compute_item(ctx: _Ctx, base: Article, source: Article | None, method: str |
         if reason:
             reasons.append(reason)
         notes.append(note)
-        row.update(status=status, final_ek=ek_old, final_vk=vk_old, decision="ALT")
+        row.update(status=status, final_ek=round_ek(ek_old), final_vk=vk_old, decision="ALT")
         # Preis bleibt: Änderung 0 % ausweisen statt leer (EK 0,01 = kein Vorjahrespreis bleibt leer)
         if ek_old is not None and ek_old > PLACEHOLDER_EK:
             row.update(difference=Decimal(0), difference_percent=Decimal(0))
@@ -318,8 +319,8 @@ def _compute_prices(ctx, base, source, row, reasons, notes, keep_old, ek_old, vk
         value = value * ctx.rate
         text += f" × Kurs {de(ctx.rate, 0)}"
         changed = True
-    ek_new = value.quantize(CENT, rounding=ROUND_HALF_UP) if changed else value
-    if changed:
+    ek_new = round_ek(value)  # allgemeine Regel: kaufmännisch auf 2 Nachkommastellen
+    if changed or ek_new != value:
         text += f" = {de(ek_new)} {currency}"
     if source.source_row:
         text += f" (Herstellerliste Zeile {source.source_row})"  # damit jeder Preis in der Datei auffindbar ist
@@ -545,7 +546,7 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
         row = compute_item(ctx, a, source.get(new_id) if new_id else None, method, cand_for_old.get(a.id))
         if a.id in duplicate_old:
             row.update(status="FEHLER", reasons=["FEHLER"], needs_review=True, decision="ALT",
-                       final_ek=row["old_amount"], final_vk=row["vk_old"],
+                       final_ek=round_ek(row["old_amount"]), final_vk=row["vk_old"],
                        note="Artikelnummer kommt in einer Liste mehrfach vor – bitte in der Excel-Datei bereinigen")
         rows.append({"update_id": upd.id, **row, "active": a.active})
         for s in versions.get(a.id, []):  # neue Version direkt hinter ihrem Artikel
@@ -661,10 +662,11 @@ def undo_review(item: PriceUpdateItem) -> None:
 
 def _set_prices(item: PriceUpdateItem, ek: Decimal | None, vk: Decimal | None, decision: str) -> None:
     """Endgültige Preise samt Änderung zum Vorjahr und Faktor setzen (EK 0,01 = kein Vorjahrespreis: ohne Änderung)."""
+    ek = round_ek(ek)
     item.final_ek, item.final_vk, item.decision = ek, vk, decision
     real = ek is not None and item.old_amount is not None and item.old_amount > PLACEHOLDER_EK
-    item.difference = ek - item.old_amount if real else None
-    item.difference_percent = _pct(item.old_amount, ek) if real else None
+    item.difference = ek - round_ek(item.old_amount) if real else None
+    item.difference_percent = _pct(round_ek(item.old_amount), ek) if real else None
     has_vk = vk is not None and bool(item.vk_old)
     item.vk_difference = vk - item.vk_old if has_vk else None
     item.vk_difference_percent = _pct(item.vk_old, vk) if has_vk else None

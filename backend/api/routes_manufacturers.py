@@ -18,7 +18,7 @@ from backend.database.engine import get_db
 from backend.excel.numbers import SUPPORTED_CURRENCIES, parse_amount
 from backend.models.entities import Article, Manufacturer, Rule, RuleException, User
 from backend.services.audit import audit
-from backend.services.calc_setup import VK_ROUNDINGS, describe, factor_of, rounding_of, set_factor
+from backend.services.calc_setup import VK_CHOICES, describe, factor_of, rounding_of, set_factor
 from backend.services.manufacturers import normalize_code, validate_code, with_code
 
 router = APIRouter()
@@ -53,7 +53,7 @@ def _edit_page(request: Request, db: Session, m: Manufacturer, error: str | None
     exceptions = db.scalars(select(RuleException).where(RuleException.manufacturer_id == m.id)
                             .order_by(RuleException.match_type, RuleException.value)).all()
     return render(request, "manufacturer_edit.html", {**kb_context(request, db, m),
-        "m": m, "rules": _rules(db, m.owner_id), "exceptions": exceptions, "factor": factor_of(db, m), "vk_rounding": rounding_of(db, m), "vk_roundings": VK_ROUNDINGS, "match_types": MATCH_TYPES, "form_types": FORM_TYPES,
+        "m": m, "rules": _rules(db, m.owner_id), "exceptions": exceptions, "factor": factor_of(db, m), "vk_rounding": rounding_of(db, m), "vk_roundings": VK_CHOICES, "match_types": MATCH_TYPES, "form_types": FORM_TYPES,
         "currencies": SUPPORTED_CURRENCIES, "error": error, "message": message}, status_code=status_code)
 
 
@@ -114,7 +114,7 @@ async def save_manufacturer(request: Request, db: Session = Depends(get_db), use
     errors = []
     if factor is not None and (not factor.ok or not Decimal(0) < factor.value <= Decimal(100)):
         errors.append("Faktor muss eine Zahl größer 0 sein, z. B. 2,6")
-    if vk_rounding is not None and vk_rounding not in VK_ROUNDINGS:
+    if vk_rounding is not None and vk_rounding not in VK_CHOICES:
         errors.append("Unbekannte VK-Rundung")
     clash = db.scalar(select(Manufacturer).where(Manufacturer.name == name, Manufacturer.owner_id == owner_id))
     if not name:

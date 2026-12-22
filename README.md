@@ -39,7 +39,7 @@ Nach dem Login: Kachel-Startseite des **Sales Assistant**, Modul **Preisliste** 
 4. **Abschließen** (optional mit „gültig ab“): ein Klick übernimmt die neuen EK/VK als aktuelle Liste und lädt die
    fertige Excel-Liste herunter. Zusätzlich: **Preisänderungsliste für Kunden** (nur geänderte VK, alt → neu, gültig ab).
 
-Vertriebsdetails: VK-Rundung pro Hersteller (Standard: auf 10 Cent aufrunden; außerdem Cent, volle Euro, ,90/,95/,99 – Endungen runden immer auf),
+Vertriebsdetails: allgemeine Rundung für alle Hersteller (EK kaufmännisch auf 2, VK aufgerundet auf 1 Nachkommastelle; wahlweise ,90),
 Faktor VK/EK mit zwei Nachkommastellen,
 Marge (Rohertrag in % vom VK) in Prüfung und Export, doppelte Artikelnummern (Herstellerliste oder unsere Liste) mit
 gleichem Preis zählen einmal, mit unterschiedlichem Preis werden sie von Hand geprüft (Herstellerliste: Zeile wählen),

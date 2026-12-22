@@ -12,6 +12,7 @@ from backend.api.deps import check_csrf, client_ip, current_user
 from backend.services.access import get_visible, visible, visible_or_none
 from backend.api.render import render
 from backend.calculations.engine import MODE_LABELS, PRICE_TYPES, PriceInput, RuleDefinition, calculate
+from backend.calculations.general import effective_rule
 from backend.database.engine import get_db
 from backend.excel.numbers import parse_amount
 from backend.jobs.runner import enqueue
@@ -252,7 +253,7 @@ async def test_rule(request: Request, rule_id: int, db: Session = Depends(get_db
     result = None
     if not errors:
         transport = parse_amount(str(form.get("transport") or ""), ",")
-        result = calculate(defn, [PriceInput(defn.start_price, amount.value, "EUR",
+        result = calculate(effective_rule(defn), [PriceInput(defn.start_price, amount.value, "EUR",
                                              transport_cost=transport.value if transport.ok else None)], qty.value)
     versions = db.scalars(select(RuleVersion).where(RuleVersion.rule_id == rule.id)
                           .order_by(RuleVersion.version.desc())).all()
