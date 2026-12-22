@@ -449,10 +449,16 @@ a.tile:hover .tile-go { text-decoration: underline; text-underline-offset: 2px; 
   padding: 12px 0; margin-bottom: 0; z-index: 2; }
 button[disabled] { opacity: .45; cursor: not-allowed; }
 .title-sub { font-size: 1rem; font-weight: 500; color: var(--muted); margin-left: 6px; }
-.review-table td.review { min-width: 150px; max-width: 190px; }
+.review-table td.review { min-width: 236px; max-width: 250px; }
 .review-table .review form { flex-direction: column; align-items: stretch; gap: 6px; width: 100%; }
 .review-table .review input[name=manual_vk], .review-table .review select { width: 100%; }
 .review-table td.hints { max-width: 300px; }
+.review-table .review form[data-solve] label { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.review-table .review form[data-solve] label[hidden] { display: none; }
+.review-table .review form[data-solve] input { width: 100%; padding: 6px 8px; }
+.review-table .review form[data-solve] select { padding: 6px 24px 6px 8px; font-size: .92rem; }
+.solve-more { margin-top: 6px; }
+.solve-more summary { cursor: pointer; color: var(--accent); }
 select, input, textarea { max-width: 100%; }
 .row > label { min-width: 0; max-width: 100%; }
 @media (max-width: 600px) { .toolbar .row > label { width: 100%; } }

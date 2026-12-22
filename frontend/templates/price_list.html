@@ -47,7 +47,7 @@
       <td>{{ a.description or "" }}</td>
       {% if show_cat %}<td>{{ a.category or "" }}</td>{% endif %}
       <td>{% for p in a.prices %}<div class="price">{{ {"LISTE": "VK"}.get(p.price_type, p.price_type) }} {{ p.amount | money }} {{ p.currency }}{% if p.min_quantity is not none %} ab {{ p.min_quantity }}{% endif %}{% if p.discount_percent is not none %} · Rabatt {{ p.discount_percent }} %{% endif %}</div>{% endfor %}{% if a.calc_factor is not none %}<div class="small">Kalk × {{ a.calc_factor | num }}</div>{% endif %}</td>
-      <td><span class="badge {{ a.status }}">{{ status_labels[a.status] }}</span></td>
+      <td><span class="badge {{ a.status }}">{{ status_labels[a.status] }}</span>{% if not a.active %} <span class="badge off">inaktiv</span>{% endif %}</td>
     </tr>
   {% else %}
     <tr><td colspan="7">Keine Artikel.</td></tr>

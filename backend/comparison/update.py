@@ -70,6 +70,12 @@ REASON_LABELS = {
     "FEHLT": "fehlt in der Herstellerliste",
     "FEHLER": "Berechnung nicht möglich",
 }
+# Lösungen, wenn die Herstellerliste keinen eindeutigen Preis liefert
+RESOLUTION_LABELS = {
+    "INAKTIV": "inaktiv gesetzt, alter Preis bleibt", "VORJAHR": "Preis vom Vorjahr behalten",
+    "ANFRAGE": "beim Hersteller anfragen, vorerst alter Preis", "PREIS": "Preis von Hand", "SONDERPREIS": "Sonderpreis",
+}
+RESOLVABLE = ("NICHT_EINDEUTIG", "NICHT_IN_HERSTELLERLISTE", "FEHLER")
 SCOPES = {"VOLL": "Jahrespreisliste (vollständig)", "TEIL": "Preiserhöhung einzelner Serien (Teilliste)"}
 
 
@@ -541,10 +547,10 @@ def run_update(db: Session, upd: PriceUpdate) -> dict:
             row.update(status="FEHLER", reasons=["FEHLER"], needs_review=True, decision="ALT",
                        final_ek=row["old_amount"], final_vk=row["vk_old"],
                        note="Artikelnummer kommt in einer Liste mehrfach vor – bitte in der Excel-Datei bereinigen")
-        rows.append({"update_id": upd.id, **row})
+        rows.append({"update_id": upd.id, **row, "active": a.active})
         for s in versions.get(a.id, []):  # neue Version direkt hinter ihrem Artikel
             rows.append({"update_id": upd.id, **compute_item(ctx, _version_base(a, s), s, "NEUE_VERSION"),
-                         "base_article_id": a.id})
+                         "base_article_id": a.id, "active": True})
     db.execute(delete(PriceUpdateItem).where(PriceUpdateItem.update_id == upd.id))
     if rows:
         db.execute(insert(PriceUpdateItem), rows)
@@ -597,18 +603,20 @@ def _new_versions(db: Session, base: dict, source: dict, new_only: list, ignore:
 
 def summarize(rows: list, ignored: int) -> dict:
     counts = defaultdict(int)
-    open_ = removed = 0
+    open_ = removed = inquiries = 0
     for r in rows:
         status = r["status"] if isinstance(r, dict) else r.status
         counts[status] += 1
         if (r.get("removed_at") if isinstance(r, dict) else r.removed_at):
             removed += 1
+        elif (r.get("resolution") if isinstance(r, dict) else r.resolution) == "ANFRAGE":
+            inquiries += 1
         needs = r["needs_review"] if isinstance(r, dict) else r.needs_review
         reviewed = r.get("reviewed_at") if isinstance(r, dict) else r.reviewed_at
         if needs and not reviewed:
             open_ += 1
     return {"artikel": len(rows), **{s: counts.get(s, 0) for s in STATUSES}, "offen": open_,
-            "entfernt": removed, "ignoriert_nur_beim_hersteller": ignored}
+            "entfernt": removed, "anfrage": inquiries, "ignoriert_nur_beim_hersteller": ignored}
 
 
 def refresh_summary(db: Session, upd: PriceUpdate) -> None:
@@ -639,10 +647,78 @@ def undo_review(item: PriceUpdateItem) -> None:
     if item.removed_at:
         item.removed_by = item.removed_at = None
     item.reviewed_by = item.reviewed_at = None
+    if item.resolution:
+        if item.resolution == "INAKTIV":
+            item.active = True
+        item.resolution = item.resolution_note = None
+        _set_prices(item, item.old_amount, item.vk_old, "ALT")
+        return
     if item.decision == "MANUELL":
         item.final_vk = item.calculated_amount if item.calculated_amount is not None else item.vk_old
         item.decision = "NEU" if item.calculated_amount is not None else "ALT"
         item.factor = vk_factor(item.final_ek, item.final_vk)
+
+
+def _set_prices(item: PriceUpdateItem, ek: Decimal | None, vk: Decimal | None, decision: str) -> None:
+    """Endgültige Preise samt Änderung zum Vorjahr und Faktor setzen (EK 0,01 = kein Vorjahrespreis: ohne Änderung)."""
+    item.final_ek, item.final_vk, item.decision = ek, vk, decision
+    real = ek is not None and item.old_amount is not None and item.old_amount > PLACEHOLDER_EK
+    item.difference = ek - item.old_amount if real else None
+    item.difference_percent = _pct(item.old_amount, ek) if real else None
+    has_vk = vk is not None and bool(item.vk_old)
+    item.vk_difference = vk - item.vk_old if has_vk else None
+    item.vk_difference_percent = _pct(item.vk_old, vk) if has_vk else None
+    item.factor = vk_factor(ek, vk)
+
+
+def _vk_for(db: Session, upd: PriceUpdate, item: PriceUpdateItem, ek: Decimal) -> tuple[Decimal, str]:
+    """VK zu einem von Hand eingetragenen EK, mit derselben Regel und Gegenrechnung wie im Abgleich."""
+    hint = " – bitte auch den VK eintragen"
+    ctx = _Ctx(db, upd)
+    rule, label, error = ctx.pick_rule(item_base(db, item), None)
+    if error or rule is None:
+        raise ValueError((error or "Keine Kalkulationsregel gewählt") + hint)
+    calc = calculate(rule, [PriceInput(rule.start_price, ek, item.currency or "EUR", None, None, None)], upd.quantity)
+    if calc.status != "OK":
+        raise ValueError(f"VK lässt sich nicht berechnen: {calc.error}{hint}")
+    check, _ = recalc(rule, ek)
+    if check is not None and check != calc.result:
+        raise ValueError(f"Gegenrechnung abweichend ({de(calc.result)} / {de(check)}){hint}")
+    return calc.result, label
+
+
+def resolve(db: Session, upd: PriceUpdate, item: PriceUpdateItem, kind: str, user_id: int,
+            ek: Decimal | None = None, vk: Decimal | None = None) -> None:
+    """Position ohne eindeutigen Herstellerpreis lösen. Gilt nur für diesen Abgleich, es wird keine
+    Zuordnungsentscheidung gespeichert. „Zurücknehmen“ stellt den Stand davor wieder her."""
+    if kind not in RESOLUTION_LABELS:
+        raise ValueError("Bitte eine Lösung wählen")
+    if item.status not in RESOLVABLE or item.reviewed_at:
+        raise ValueError("Position ist schon geklärt – erst zurücknehmen")
+    note = None
+    if kind in ("PREIS", "SONDERPREIS"):
+        if ek is None:
+            raise ValueError("Bitte den EK eintragen")
+        if kind == "SONDERPREIS" and vk is None:
+            raise ValueError("Beim Sonderpreis bitte EK und VK eintragen")
+        ek = ek.quantize(CENT, rounding=ROUND_HALF_UP)
+        if ek <= 0:
+            raise ValueError("EK muss größer als 0 sein")
+        if vk is None:
+            vk, label = _vk_for(db, upd, item, ek)
+            note = f"EK von Hand, VK gerechnet ({label})"
+        else:
+            vk = vk.quantize(CENT, rounding=ROUND_HALF_UP)
+            note = "EK und VK von Hand"
+        if vk < ek:
+            raise ValueError(f"VK {de(vk)} liegt unter dem EK {de(ek)}")
+        _set_prices(item, ek, vk, "MANUELL")
+    elif kind == "ANFRAGE" and not item.article_number:
+        raise ValueError("Artikel ohne Artikelnummer kann nicht angefragt werden")
+    elif kind == "INAKTIV":
+        item.active = False
+    item.resolution, item.resolution_note = kind, note
+    item.reviewed_by, item.reviewed_at = user_id, utcnow()
 
 
 def remove_items(items: list[PriceUpdateItem], user_id: int) -> list[PriceUpdateItem]:
@@ -695,7 +771,7 @@ def choose_candidate(db: Session, upd: PriceUpdate, item: PriceUpdateItem, new_i
     row = compute_item(ctx, base, source, ("ZEILE_GEWAEHLT" if dup else "BESTAETIGT") if source else None)
     for k, v in row.items():
         setattr(item, k, v)
-    item.reviewed_by = item.reviewed_at = None
+    item.reviewed_by = item.reviewed_at = item.resolution = item.resolution_note = None
     if item.needs_review and source is None:
         # 'kein Treffer' ist selbst die Prüfentscheidung: alter EK/VK bleibt
         item.reviewed_by, item.reviewed_at = user_id, utcnow()
@@ -797,7 +873,7 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
                       article_number_normalized=old.article_number_normalized, manufacturer_id=old.manufacturer_id,
                       manufacturer_raw=old.manufacturer_raw, description=old.description, category=old.category,
                       unit=old.unit, status=old.status, calc_factor=old.calc_factor,
-                      extra_number=item.extra_number)
+                      extra_number=item.extra_number, active=item.active)
         db.add(art)
         db.flush()
         cur = item.currency or "EUR"
@@ -815,7 +891,7 @@ def adopt_as_current(db: Session, upd: PriceUpdate, user_id: int) -> PriceList:
                       article_number_normalized=old.article_number_normalized, manufacturer_id=old.manufacturer_id,
                       manufacturer_raw=old.manufacturer_raw, description=old.description, category=old.category,
                       unit=old.unit, status=old.status, calc_factor=old.calc_factor,
-                      extra_number=old.extra_number)
+                      extra_number=old.extra_number, active=old.active)
         db.add(art)
         db.flush()
         for p in old.prices:
@@ -905,5 +981,5 @@ def set_article_rule(db: Session, upd: PriceUpdate, items: list[PriceUpdateItem]
         row = compute_item(ctx, base, source, item.match_method)
         for k, v in row.items():
             setattr(item, k, v)
-        item.reviewed_by = item.reviewed_at = None
+        item.reviewed_by = item.reviewed_at = item.resolution = item.resolution_note = None
     return changed

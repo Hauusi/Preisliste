@@ -208,7 +208,7 @@ Eine Ausnahme über „anders kalkulieren“ gilt für die Artikelnummer, also f
 
 | Wo | gleicher Preis | unterschiedlicher Preis |
 |---|---|---|
-| **Herstellerliste** (verglichen wird EK bzw. UVP) | zählt einmal (erste Zeile), keine Prüfung | **Zuordnung unklar**: im Abgleich die richtige Zeile wählen (Auswahl zeigt Zeile, Preis, Bezeichnung) oder „kein Treffer – alten EK/VK behalten“. Nie in der Sammelbestätigung, keine KI |
+| **Herstellerliste** (verglichen wird EK bzw. UVP) | zählt einmal (erste Zeile), keine Prüfung | **Zuordnung unklar**: im Abgleich die richtige Zeile wählen (Auswahl zeigt Zeile, Preis, Bezeichnung) oder eine andere Lösung (siehe „Prüfen“). Nie in der Sammelbestätigung, keine KI |
 | **Unsere Liste** (verglichen werden EK, VK und Kalk) | zählt einmal (erste Zeile), Hinweis „zählt einmal“ | **Prüfgrund „Artikelnummer doppelt“**: die erste Zeile gilt, der Hinweis nennt alle Zeilen mit EK/VK; bestätigen oder VK von Hand. Die anderen Zeilen entfallen in der neuen Liste |
 
 Bei unserer Liste reicht gleicher EK allein nicht für „einmal ohne Prüfung“: weicht VK oder Kalk ab, wird geprüft,
@@ -221,7 +221,7 @@ weil der alte VK bzw. die Kalk den neuen VK bestimmen kann. Gleiche Nummer bei u
 |---|---|
 | in Ordnung | keine Auffälligkeit, nichts zu tun |
 | Preisänderung | mindestens ein Prüfgrund (unten), muss bestätigt werden |
-| Zuordnung unklar | möglicher Treffer bzw. doppelte Nummer in der Herstellerliste mit unterschiedlichem Preis: bitte Kandidat/Zeile oder „kein Treffer“ wählen |
+| Zuordnung unklar | möglicher Treffer bzw. doppelte Nummer in der Herstellerliste mit unterschiedlichem Preis: bitte Kandidat/Zeile oder eine andere Lösung wählen (siehe „Prüfen“) |
 | fehlt beim Hersteller | nicht in der Herstellerliste, alter EK/VK bleibt – oder **entfernen** (kommt nicht in die neue Liste) |
 | nicht in Teilliste | bei Teillisten: unverändert, nichts zu tun |
 | Fehler | Berechnung nicht möglich (z. B. kein Preis, Kurs fehlt, Gegenrechnung abweichend), alter Preis bleibt |
@@ -249,9 +249,29 @@ weil der alte VK bzw. die Kalk den neuen VK bestimmen kann. Gleiche Nummer bei u
 - **Alle auf einmal bestätigen** (oben in der Fortschrittskarte, gilt für den aktuellen Filter): Häkchen
   „durchgesehen“ setzen, dann klicken. Nimmt nie unklare Zuordnungen oder Fehler mit; fehlende Artikel werden mit
   „alter Preis bleibt“ bestätigt. Der Knopf erscheint nur, wenn es etwas gesammelt zu bestätigen gibt.
-- **Zuordnung unklar:** Kandidat wählen oder „kein Treffer – alten EK/VK behalten“. Die Entscheidung wird gespeichert
-  und in künftigen Abgleichen wiederverwendet. Bei doppelter Nummer in der Herstellerliste wird die **Zeile** gewählt
-  („Zeile 4: 11,00 EUR – …“); das gilt nur für diesen Abgleich.
+- **Zuordnung unklar:** im Auswahlfeld einen Treffer der Herstellerliste oder eine andere Lösung wählen, dann
+  „übernehmen“. Treffer und „kein Treffer – nie wieder vorschlagen“ werden gespeichert und in künftigen Abgleichen
+  wiederverwendet. Bei doppelter Nummer in der Herstellerliste wird die **Zeile** gewählt („Zeile 4: 11,00 EUR – …“);
+  das gilt nur für diesen Abgleich. Die anderen Lösungen (gelten ebenfalls nur für diesen Abgleich):
+
+  | Lösung | Eingabe | Ergebnis |
+  |---|---|---|
+  | **Artikel inaktiv?** | 0 = inaktiv, 1 = aktiv | 0: Artikel bleibt mit altem EK/VK in der neuen Liste, Spalte **Aktiv** = 0, erledigt. 1: Artikel ist aktiv, der Preis muss noch gelöst werden |
+  | **Preis vom Vorjahr behalten** | – | alter EK/VK bleibt |
+  | **beim Hersteller anfragen** | – | kommt in die **Anfrageliste**; vorerst alter EK/VK, der Abgleich lässt sich abschließen |
+  | **richtigen Preis eintragen** | EK, VK optional | VK leer = mit der Kalkulation des Artikels gerechnet |
+  | **Sonderpreis eintragen** | EK und VK | beide gelten wie eingegeben, in der Excel-Liste steht „Sonderpreis“ unter Kennzeichnung |
+
+  Der VK darf nie unter dem EK liegen. „Zurücknehmen“ stellt den Stand davor wieder her. Bei „fehlt beim Hersteller“
+  und „Fehler“ gibt es dieselben Lösungen unter **„Andere Lösung“**.
+- **Anfrageliste (Excel):** Knopf oben auf der Seite, sobald ein Artikel „beim Hersteller anfragen“ hat; auch nach dem
+  Abschluss abrufbar, Reiter „Beim Hersteller anfragen“ zeigt die Artikel. Spalten: Artikelnummer (ohne unser Kürzel),
+  ggf. Herstellerartikelnummer, Bezeichnung, **Preis (leer zum Ausfüllen)**, Währung, Grund der Anfrage. Unsere EK/VK
+  stehen nicht darin. Antwort vor dem Abschluss: „zurücknehmen“ und „richtigen Preis eintragen“. Danach: im nächsten
+  Abgleich.
+- **Inaktive Artikel** bleiben auch in den nächsten Abgleichen inaktiv, bis jemand „wieder aktiv setzen“ klickt. Sie
+  stehen nicht in den „Preisänderungen für Kunden“. Beim erneuten Einspielen unserer Liste aus Excel wird die Spalte
+  „Aktiv“ nicht gelesen.
 - **Mehrere Artikel gemeinsam bearbeiten (Auswahlleiste über der Tabelle):** Artikel links anhaken – Kästchen im
   Tabellenkopf = alle auf dieser Seite, **Umschalt+Klick** = Bereich, „alle N Einträge dieses Filters“ = auch die
   Folgeseiten. Die Leiste bleibt beim Scrollen oben. Aktionen:
@@ -286,8 +306,8 @@ gültig ab). Vor dem Abschluss gibt es den **Entwurf-Export** (deutlich als ENTW
 Original-Nr., bei Herstellern mit Herstellerartikelnummer die Spalte **Herstellerartikelnummer** (aus der neuen
 Herstellerliste, sonst wie bisher) und die Nummer **vor der Bezeichnung** („12345 LED Arbeitsscheinwerfer“, nicht
 doppelt, wenn sie dort schon steht), Herstellerpreis mit Währung (in der endgültigen Liste nur bei UVP-Listen oder Fremdwährung, sonst ist er gleich dem
-EK neu), EK alt/neu/Δ%, VK alt/neu/Δ%, Faktor VK/EK, Marge %, Währung und eine leere Spalte
-**Kennzeichnung** zum Ausfüllen. Status, Prüfhinweise und Entscheidung stehen nur im **Entwurf-Export**. Regel, Rechenweg, Gegenrechnung und wer wann geprüft hat stehen nicht
+EK neu), EK alt/neu/Δ%, VK alt/neu/Δ%, Faktor VK/EK, Marge %, Währung, **Aktiv** (1 = aktiv, 0 = inaktiv) und eine
+Spalte **Kennzeichnung** zum Ausfüllen (leer, außer „Sonderpreis“). Status, Prüfhinweise und Entscheidung stehen nur im **Entwurf-Export**. Regel, Rechenweg, Gegenrechnung und wer wann geprüft hat stehen nicht
 in der Excel-Ausgabe, sondern in der App (Prüfseite, „Rechenweg“ je Zeile, Protokoll).
 
 - **Marge** = (VK − EK) / VK × 100. Leer, wenn der EK fehlt oder 0,01 ist.

@@ -180,3 +180,20 @@
     });
   });
 })();
+// Jahresabgleich: nur die Eingabefelder der gewählten Lösung zeigen (0/1 bzw. EK/VK)
+(function () {
+  document.querySelectorAll("form[data-solve]").forEach(function (form) {
+    var sel = form.querySelector("select[name=loesung]");
+    function update() {
+      form.querySelectorAll("[data-solve-for]").forEach(function (label) {
+        var input = label.querySelector("input"), optional = input.getAttribute("data-solve-optional") === sel.value;
+        var show = !!sel.value && label.getAttribute("data-solve-for").split(" ").indexOf(sel.value) >= 0;
+        label.hidden = !show;
+        input.required = show && !optional;
+        if (input.hasAttribute("data-solve-optional")) { input.placeholder = optional ? "leer = wird gerechnet" : ""; }
+      });
+    }
+    sel.addEventListener("change", update);
+    update();
+  });
+})();
