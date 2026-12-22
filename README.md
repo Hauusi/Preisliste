@@ -93,7 +93,8 @@ Artikelgruppen mit Verbindungen; Artikelvergleich je Gruppe (Punkte je Kriterium
 ## Benutzer und Sichtbarkeit
 
 Ausnahmen: freigegebene Datenblätter und das Vertriebswissen sind gemeinsam (dort erscheinen die Namen der Hersteller
-aller Benutzer). Sonst gilt: Jeder Benutzer sieht nur seine eigenen Hersteller, Regeln, Preislisten, Abgleiche und Vergleiche und pflegt sie
+aller Benutzer). Sonst gilt: Fertig importierte Preislisten kann jeder Benutzer ansehen und
+herunterladen, ändern und löschen nur der Besitzer. Jeder Benutzer sieht nur seine eigenen Hersteller, Regeln, Abgleiche und Vergleiche und pflegt sie
 selbst. Name und Kürzel eines Herstellers sind pro Benutzer eindeutig (zwei Benutzer dürfen je einen „Strand“
 haben). Administratoren sehen und bearbeiten alles, mit Benutzerspalte in den Übersichten. Fremde Inhalte
 werden wie nicht vorhanden behandelt (404). Benutzer anlegen: Seite „Benutzer“ (nur Administratoren).

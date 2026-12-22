@@ -36,8 +36,9 @@ def test_adopted_list_can_be_downloaded_later(admin_client, user_client, tmp_pat
     assert by_nr["RALED1"][ek] == 12 and by_nr["RALED1"][vk] == 24  # neuer EK × 2
     assert by_nr["RALED2"][ek] == 5 and by_nr["RALED2"][vk] == 10
 
-    # fremde Listen nicht abrufbar
-    assert user_client.get(f"/listen/{adopted}/export").status_code == 404
+    # andere Benutzer dürfen die fertige Liste herunterladen, aber nicht löschen
+    assert user_client.get(f"/listen/{adopted}/export").status_code == 200
+    assert user_client.get(f"/listen/{adopted}/loeschen").status_code == 404
 
 
 def test_placeholder_ek_has_no_margin_and_kalk_unformatted(admin_client, tmp_path, app):
